@@ -161,7 +161,8 @@ class MainActivity : FlutterActivity() {
    else if(descriptor.characteristic.uuid==sourceId) { subscriptions=2; state("Connected • ANCS listening"); readBattery(); pump() }
   }
   @Suppress("DEPRECATION") override fun onCharacteristicRead(g:BluetoothGatt,ch:BluetoothGattCharacteristic,status:Int) {
-   if(status==BluetoothGatt.GATT_SUCCESS && ch.uuid==batteryChr && !ch.value.isNullOrEmpty()) notify("battery",ch.value[0].toInt() and 255)
+   val value = ch.value
+   if(status==BluetoothGatt.GATT_SUCCESS && ch.uuid==batteryChr && value != null && value.isNotEmpty()) notify("battery",value[0].toInt() and 255)
    else if(ch.uuid==batteryChr) fail("Battery read GATT status $status")
   }
   @Suppress("DEPRECATION") override fun onCharacteristicChanged(g:BluetoothGatt,ch:BluetoothGattCharacteristic) {
