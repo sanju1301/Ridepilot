@@ -84,7 +84,30 @@ class MainActivity: FlutterActivity() {
      val id=call.argument<String>("id").orEmpty()
      if(id.isEmpty()){result.error("NO_ID","Missing place ID",null);return@setMethodCallHandler}
      val req=FetchPlaceRequest.builder(id,listOf(Place.Field.ID,Place.Field.DISPLAY_NAME,Place.Field.LOCATION,Place.Field.FORMATTED_ADDRESS)).setSessionToken(sessionToken ?: AutocompleteSessionToken.newInstance()).build()
-     client.fetchPlace(req).addOnSuccessListener {r->sessionToken=null;val p=r.place;val loc=p.location;if(loc==null)result.error("NO_LOCATION","No coordinates for selected place",null)else result.success(mapOf("name" to (p.displayName?:"Destination"),"address" to (p.formattedAddress?:""),"latitude" to loc.latitude,"longitude" to loc.longitude,"id" to id))}.addOnFailureListener {e->result.error("PLACE_DETAILS",e.message,null)}
+     client.fetchPlace(req).addOnSuccessListener { response ->
+      sessionToken = null
+      val place = response.place
+      // Navigation SDK bundles the Maps model classes. The standalone
+      // play-services-maps artifact must be excluded, which means Kotlin
+      // cannot statically link Place.getLocation()'s LatLng return type.
+      // Reflection avoids the compile-time dependency on that duplicate jar.
+      try {
+       val location = place.javaClass.getMethod("getLocation").invoke(place)
+       if (location == null) {
+        result.error("NO_LOCATION", "Selected place has no coordinates", null)
+       } else {
+        val lat = (location.javaClass.getField("latitude").get(location) as Number).toDouble()
+        val lng = (location.javaClass.getField("longitude").get(location) as Number).toDouble()
+        result.success(mapOf(
+         "name" to (place.displayName ?: "Destination"),
+         "address" to (place.formattedAddress ?: ""),
+         "latitude" to lat, "longitude" to lng, "id" to id
+        ))
+       }
+      } catch (e: Exception) {
+       result.error("PLACE_LOCATION", "Could not decode place location: ${e.message}", null)
+      }
+     }.addOnFailureListener { e -> result.error("PLACE_DETAILS", e.message, null) }
     }
     "resetSession"->{sessionToken=null;result.success(null)}
     else->result.notImplemented()
