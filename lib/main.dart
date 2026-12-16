@@ -176,7 +176,7 @@ class _RideScreenState extends State<RideScreen> {
  Widget _map()=>Stack(children:[
   Positioned.fill(child:navReady?GoogleMapsNavigationView(
    onViewCreated:(controller){navController=controller;controller.setMyLocationEnabled(true);},
-   initialNavigationUIEnabledPreference:NavigationUIEnabledPreference.enabled,
+   initialNavigationUIEnabledPreference:NavigationUIEnabledPreference.automatic,
   ):Container(color:const Color(0xFF172A3D),alignment:Alignment.center,child:Text(navError.isEmpty?'Initializing Google Navigation…':navError,textAlign:TextAlign.center))),
   Positioned(right:12,bottom:16,child:Column(children:[
    _mapButton(Icons.route,'Route overview',onTap:()=>navController?.showRouteOverview()),
