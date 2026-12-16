@@ -40,6 +40,16 @@ if 'com.google.android.libraries.places:places' not in t:
  t+='\ndependencies {\n    implementation("com.google.android.libraries.places:places:6.1.0")\n}\n'
 if 'desugar_jdk_libs_nio' not in t:
  t+='\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")\n}\n'
+# Navigation SDK already bundles Maps SDK. Places transitively brings
+# com.google.android.gms:play-services-maps, causing duplicate classes.
+# Exclude that artifact from every configuration, retaining Places itself.
+if 'RIDE_PILOT_MAPS_EXCLUSION' not in t:
+ t += """
+// RIDE_PILOT_MAPS_EXCLUSION: Navigation SDK already bundles Google Maps.
+configurations.configureEach {
+    exclude(group = "com.google.android.gms", module = "play-services-maps")
+}
+"""
 app.write_text(t)
 # Gradle 9.1.0 wrapper for AGP 9
 wrapper=Path('android/gradle/wrapper/gradle-wrapper.properties')
