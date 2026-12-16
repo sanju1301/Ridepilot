@@ -11,6 +11,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: "3.44.0"
           cache: true
       - name: Create Android scaffold and native bridge
         run: bash scripts/bootstrap.sh
@@ -22,6 +23,6 @@ jobs:
         run: flutter build apk --debug --dart-define=RIDE_BUILD=github
       - uses: actions/upload-artifact@v4
         with:
-          name: RidePilot-v0.3-debug-APK
+          name: RidePilot-v0.5-debug-APK
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
