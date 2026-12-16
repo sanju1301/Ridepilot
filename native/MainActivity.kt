@@ -83,8 +83,8 @@ class MainActivity: FlutterActivity() {
     "resolve"->{
      val id=call.argument<String>("id").orEmpty()
      if(id.isEmpty()){result.error("NO_ID","Missing place ID",null);return@setMethodCallHandler}
-     val req=FetchPlaceRequest.builder(id,listOf(Place.Field.ID,Place.Field.NAME,Place.Field.LAT_LNG,Place.Field.ADDRESS)).setSessionToken(sessionToken ?: AutocompleteSessionToken.newInstance()).build()
-     client.fetchPlace(req).addOnSuccessListener {r->sessionToken=null;val p=r.place;val loc=p.latLng;if(loc==null)result.error("NO_LOCATION","No coordinates for selected place",null)else result.success(mapOf("name" to (p.name?:"Destination"),"address" to (p.address?:""),"latitude" to loc.latitude,"longitude" to loc.longitude,"id" to id))}.addOnFailureListener {e->result.error("PLACE_DETAILS",e.message,null)}
+     val req=FetchPlaceRequest.builder(id,listOf(Place.Field.ID,Place.Field.DISPLAY_NAME,Place.Field.LOCATION,Place.Field.FORMATTED_ADDRESS)).setSessionToken(sessionToken ?: AutocompleteSessionToken.newInstance()).build()
+     client.fetchPlace(req).addOnSuccessListener {r->sessionToken=null;val p=r.place;val loc=p.location;if(loc==null)result.error("NO_LOCATION","No coordinates for selected place",null)else result.success(mapOf("name" to (p.displayName?:"Destination"),"address" to (p.formattedAddress?:""),"latitude" to loc.latitude,"longitude" to loc.longitude,"id" to id))}.addOnFailureListener {e->result.error("PLACE_DETAILS",e.message,null)}
     }
     "resetSession"->{sessionToken=null;result.success(null)}
     else->result.notImplemented()
