@@ -6,6 +6,7 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.content.pm.PackageManager
+import android.view.WindowManager
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.ActivityCompat
@@ -18,6 +19,7 @@ import java.util.ArrayDeque
 
 /** Android 10 ANCS diagnostic implementation. Keep the app open during first tests. */
 class MainActivity : FlutterActivity() {
+ override fun onCreate(savedInstanceState: android.os.Bundle?) { super.onCreate(savedInstanceState); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
  private val main = Handler(Looper.getMainLooper())
  private val prefs by lazy { getSharedPreferences("ridepilot_ble", Context.MODE_PRIVATE) }
  private val manager by lazy { getSystemService(BLUETOOTH_SERVICE) as BluetoothManager }
@@ -40,10 +42,13 @@ class MainActivity : FlutterActivity() {
  private var ready = false
  private var subscriptions = 0
  private var busy = false
+ private var gattOperation = false
+ private var batteryRequested = false
+ private val batteryTick = object:Runnable { override fun run() { if(ready && connected) { batteryRequested=true; serviceQueue(); main.postDelayed(this,60000) } } }
  private val queue = ArrayDeque<Int>()
  private var activeUid: Int? = null
  private var pending = ArrayList<Byte>()
- private val timeout = Runnable { if (busy) { busy = false; activeUid = null; pending.clear(); pump() } }
+ private val timeout = Runnable { if (busy) { busy = false; activeUid = null; pending.clear(); serviceQueue() } }
  private val reconnect = Runnable { selectedAddress?.let { connect(it) } }
  private fun permitted() = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
  private fun notify(type:String, value:Any) { main.post { events?.success(mapOf("type" to type, "value" to value)) } }
@@ -76,7 +81,7 @@ class MainActivity : FlutterActivity() {
   if(!adapter.isEnabled) { fail("Enable Bluetooth"); return }
   main.removeCallbacks(reconnect)
   stopScan()
-  gatt?.close(); gatt=null; connected=false; ready=false; subscriptions=0; busy=false; queue.clear(); pending.clear()
+  gatt?.close(); gatt=null; connected=false; ready=false; subscriptions=0; busy=false; gattOperation=false; batteryRequested=false; queue.clear(); pending.clear(); main.removeCallbacks(batteryTick)
   try { val device=adapter.getRemoteDevice(address); state("Connecting to ${device.name ?: address}"); gatt=device.connectGatt(this,false,callback,BluetoothDevice.TRANSPORT_LE) }
   catch(e:Exception) { fail("Connect failed: ${e.message}"); scheduleReconnect() }
  }
@@ -110,19 +115,29 @@ class MainActivity : FlutterActivity() {
   @Suppress("DEPRECATION") return g.writeDescriptor(desc)
  }
  private fun readBattery() {
-  if(!ready) { fail("Services not ready; wait for Connected / Services ready"); return }
-  val ch=gatt?.getService(batterySvc)?.getCharacteristic(batteryChr)
-  if(ch==null) { fail("iPhone Battery Level characteristic unavailable"); return }
-  if(gatt?.readCharacteristic(ch)!=true) fail("Battery read could not start")
+  batteryRequested=true
+  serviceQueue()
+ }
+ private fun serviceQueue() {
+  if(!ready || !connected || gattOperation || busy) return
+  // Give incoming ANCS attributes priority over periodic battery updates.
+  if(subscriptions>=2 && queue.isNotEmpty()) { pump(); return }
+  if(batteryRequested) {
+   val ch=gatt?.getService(batterySvc)?.getCharacteristic(batteryChr)
+   batteryRequested=false
+   if(ch==null) { fail("Battery characteristic unavailable"); return }
+   gattOperation=true
+   if(gatt?.readCharacteristic(ch)!=true) { gattOperation=false; fail("Battery read could not start") }
+  }
  }
  private fun pump() {
-  if(busy || !ready || subscriptions<2 || queue.isEmpty()) return
+  if(busy || gattOperation || !ready || subscriptions<2 || queue.isEmpty()) return
   val uid=queue.removeFirst(); val ch=gatt?.getService(ancsSvc)?.getCharacteristic(controlId) ?: return
   // ANCS command 0: UID + AppIdentifier(0), Title(1,max64), Subtitle(2,max64).
-  val request=byteArrayOf(0,(uid and 255).toByte(),((uid ushr 8) and 255).toByte(),((uid ushr 16) and 255).toByte(),((uid ushr 24) and 255).toByte(),0,1,64,0,2,64,0)
+  val request=byteArrayOf(0,(uid and 255).toByte(),((uid ushr 8) and 255).toByte(),((uid ushr 16) and 255).toByte(),((uid ushr 24) and 255).toByte(),0,1,64,0,2,64,0,3,120,0)
   activeUid=uid; pending.clear(); busy=true
   @Suppress("DEPRECATION") ch.value=request
-  @Suppress("DEPRECATION") if(gatt?.writeCharacteristic(ch)!=true) { busy=false; activeUid=null; fail("ANCS attribute request rejected"); pump() }
+  @Suppress("DEPRECATION") if(gatt?.writeCharacteristic(ch)!=true) { busy=false; activeUid=null; fail("ANCS write could not start; retry on next event"); serviceQueue() }
   else main.postDelayed(timeout,3500)
  }
  private fun parseResponse() {
@@ -134,19 +149,19 @@ class MainActivity : FlutterActivity() {
    if(len>1024 || pos+len>bytes.size) return
    attrs[id]=String(ByteArray(len){bytes[pos+it].toByte()},Charsets.UTF_8); pos+=len
   }
-  if(attrs.containsKey(0) && attrs.containsKey(1) && attrs.containsKey(2)) {
-   val app=attrs[0].orEmpty(); val title=attrs[1].orEmpty(); val subtitle=attrs[2].orEmpty()
+  if(attrs.containsKey(0) && attrs.containsKey(1) && attrs.containsKey(2) && attrs.containsKey(3)) {
+   val app=attrs[0].orEmpty(); val title=attrs[1].orEmpty(); val subtitle=attrs[2].orEmpty(); val message=attrs[3].orEmpty()
    val kind=when { app.contains("whatsapp",true)->"WhatsApp"; app.contains("instagram",true)->"Instagram"; else->"Other" }
    // Phone calls are categorized by the ANCS source event, sent separately.
-   notify("notification",mapOf("app" to kind,"appId" to app,"title" to title,"subtitle" to subtitle,"uid" to (activeUid ?: -1)))
-   busy=false; activeUid=null; pending.clear(); main.removeCallbacks(timeout); pump()
+   notify("notification",mapOf("app" to kind,"appId" to app,"title" to title,"subtitle" to subtitle,"message" to message,"uid" to (activeUid ?: -1)))
+   busy=false; activeUid=null; pending.clear(); main.removeCallbacks(timeout); serviceQueue()
   }
  }
  private val callback=object:BluetoothGattCallback() {
   override fun onConnectionStateChange(g:BluetoothGatt,status:Int,newState:Int) {
    if(status==BluetoothGatt.GATT_SUCCESS && newState==BluetoothProfile.STATE_CONNECTED) {
     connected=true; retry=0; state("Connected; discovering services"); if(!g.discoverServices()) fail("Service discovery could not start")
-   } else { if(gatt !== g) { g.close(); return }; connected=false; ready=false; state("Disconnected (GATT $status)"); g.close(); gatt=null; scheduleReconnect() }
+   } else { if(gatt !== g) { g.close(); return }; connected=false; ready=false; main.removeCallbacks(batteryTick); state("Disconnected (GATT $status)"); g.close(); gatt=null; scheduleReconnect() }
   }
   override fun onServicesDiscovered(g:BluetoothGatt,status:Int) {
    if(status!=BluetoothGatt.GATT_SUCCESS) { fail("Discovery failed: $status"); return }
@@ -158,12 +173,20 @@ class MainActivity : FlutterActivity() {
   override fun onDescriptorWrite(g:BluetoothGatt,descriptor:BluetoothGattDescriptor,status:Int) {
    if(status!=BluetoothGatt.GATT_SUCCESS) { fail("ANCS subscription failed: $status"); return }
    if(descriptor.characteristic.uuid==dataId) { subscriptions=1; if(!subscribe(g,sourceId)) fail("Notification Source subscription failed") }
-   else if(descriptor.characteristic.uuid==sourceId) { subscriptions=2; state("Connected • ANCS listening"); readBattery(); pump() }
+   else if(descriptor.characteristic.uuid==sourceId) { subscriptions=2; state("Connected • ANCS listening"); main.removeCallbacks(batteryTick); main.postDelayed(batteryTick,60000); readBattery() }
   }
   @Suppress("DEPRECATION") override fun onCharacteristicRead(g:BluetoothGatt,ch:BluetoothGattCharacteristic,status:Int) {
    val value = ch.value
+   gattOperation=false
    if(status==BluetoothGatt.GATT_SUCCESS && ch.uuid==batteryChr && value != null && value.isNotEmpty()) notify("battery",value[0].toInt() and 255)
    else if(ch.uuid==batteryChr) fail("Battery read GATT status $status")
+   serviceQueue()
+  }
+  override fun onCharacteristicWrite(g:BluetoothGatt,ch:BluetoothGattCharacteristic,status:Int) {
+   if(ch.uuid==controlId && status!=BluetoothGatt.GATT_SUCCESS) {
+    busy=false; activeUid=null; pending.clear(); main.removeCallbacks(timeout)
+    fail("ANCS Control Point write failed: $status"); serviceQueue()
+   }
   }
   @Suppress("DEPRECATION") override fun onCharacteristicChanged(g:BluetoothGatt,ch:BluetoothGattCharacteristic) {
    val bytes=ch.value ?: return
@@ -171,10 +194,10 @@ class MainActivity : FlutterActivity() {
     val uid=(0..3).fold(0){acc,i->acc or ((bytes[i+4].toInt() and 255) shl (8*i))}
     val event=bytes[0].toInt() and 255; val category=bytes[2].toInt() and 255
     notify("ancs",mapOf("event" to event,"category" to category,"uid" to uid))
-    if(event==0 && (category==1 || category==2 || category==4)) { if(queue.size<20) queue.addLast(uid); pump() }
+    if(event==0 && (category==1 || category==2 || category==4)) { if(queue.size<20) queue.addLast(uid); serviceQueue() }
    } else if(ch.uuid==dataId) { if(busy) { bytes.forEach { if(pending.size<4096) pending.add(it) }; parseResponse() } }
    else if(ch.uuid==batteryChr && bytes.isNotEmpty()) notify("battery",bytes[0].toInt() and 255)
   }
  }
- override fun onDestroy() { userDisconnect=true; main.removeCallbacks(reconnect); main.removeCallbacks(timeout); stopScan(); gatt?.close(); super.onDestroy() }
+ override fun onDestroy() { userDisconnect=true; main.removeCallbacks(reconnect); main.removeCallbacks(timeout); main.removeCallbacks(batteryTick); stopScan(); gatt?.close(); super.onDestroy() }
 }
