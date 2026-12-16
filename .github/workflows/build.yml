@@ -22,6 +22,6 @@ jobs:
         run: flutter build apk --debug --dart-define=RIDE_BUILD=github
       - uses: actions/upload-artifact@v4
         with:
-          name: RidePilot-v0.1-debug-APK
+          name: RidePilot-v0.3-debug-APK
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
