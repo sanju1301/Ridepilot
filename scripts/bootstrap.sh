@@ -36,6 +36,8 @@ t=app.read_text().replace('minSdk = flutter.minSdkVersion','minSdk = 26')
 t=t.replace('compileSdk = flutter.compileSdkVersion','compileSdk = 36')
 if 'isCoreLibraryDesugaringEnabled' not in t:
  t=t.replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
+if 'com.google.android.libraries.places:places' not in t:
+ t+='\ndependencies {\n    implementation("com.google.android.libraries.places:places:6.1.0")\n}\n'
 if 'desugar_jdk_libs_nio' not in t:
  t+='\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")\n}\n'
 app.write_text(t)

@@ -1,7 +1,7 @@
 name: ridepilot
 description: Lightweight motorcycle navigation and iPhone BLE diagnostics.
 publish_to: none
-version: 0.5.0+5
+version: 0.5.2+6
 environment:
   sdk: '>=3.4.0 <4.0.0'
 dependencies:
