@@ -1,31 +1,33 @@
-# RidePilot v0.1: Android 10 diagnostic prototype
+# RidePilot v0.3 | Glass UI + Bluetooth ANCS alpha
 
-A modern Flutter dashboard with a native Kotlin BLE receiver and a Google Maps **preview**. This is a source prototype, not a verified APK. Tested only by source inspection; use GitHub Actions to compile and test on the Realme 5.
+**Target:** Realme 5 RMX1911, Android 10, 4 GB RAM. No root or iPhone app.
 
-## Build using GitHub, without Android Studio
-1. Create a private GitHub repository and upload the **contents** of this folder, preserving `.github/workflows/build.yml`.
-2. In GitHub Settings > Secrets and variables > Actions, add `GOOGLE_MAPS_API_KEY` for an Android-restricted Maps SDK for Android key. Enable Maps SDK for Android and billing in Google Cloud. The package is `com.ridepilot.ridepilot`. For a first build without a key, leave it unset; the embedded map will not display correctly, but the BLE dashboard can be tested.
-3. Go to Actions > Build RidePilot debug APK > Run workflow.
-4. Download the artifact ZIP, extract `app-debug.apk`, and install on the Realme 5.
-5. Grant location permission, enable Bluetooth, pair the iPhone, and tap **Find paired iPhone**. The BLE scanner selects the first bonded named device it sees; do not pair other BLE accessories during this first test.
+This is an **alpha source update**, not a tested APK. It implements an iOS-inspired glass dashboard and a native Android BLE/ANCS experiment. The mockup image is the visual reference, but the actual navigation experience is **not** yet implemented. A Maps SDK map is embedded, and the external Google Maps fallback remains.
 
-## What v0.1 implements
-- Dark Flutter dashboard, editable Home and Office addresses stored locally.
-- One-tap destination launches installed Google Maps (fallback, **not embedded turn-by-turn**).
-- Embedded Google Maps map preview using `google_maps_flutter` when API key is configured.
-- Android BLE scanning, GATT service discovery, ANCS Notification Source subscription, raw event category/UID display, Battery Service reading.
-- No root, no iPhone app, no cloud message storage.
+## What changed
+- Flutter dark navy / blue glass UI: map-first dashboard, iPhone battery badge, search, Home/Office shortcuts, route-preview and ride-state *visual placeholders*, notification banners.
+- Kotlin: list paired Bluetooth devices, explicit selection, remember chosen device, connectGatt service discovery, bounded reconnect delays while Activity remains alive, ANCS Notification Source and Data Source subscriptions, read Battery Level.
+- ANCS: queue category 1 (incoming call), 2 (missed call), 4 (social) notification UIDs and request AppIdentifier, Title and Subtitle over Control Point; attempt to parse fragmented Data Source responses. Filter WhatsApp/Instagram by app identifier. Actual title/caller access depends on iOS.
 
-## Not yet implemented
-- In-app turn-by-turn navigation: needs Google's Navigation SDK, API/billing configuration, compatibility/performance test.
-- ANCS Control Point/Data Source parsing for caller names and notification contents.
-- Answer/reject cellular calls (not guaranteed on stock Android).
-- WhatsApp native location card extraction (not guaranteed exposed by iOS ANCS).
-- iPhone cellular signal (requires compatible HFP client).
-- Production-grade reconnect, notification privacy handling, and battery-optimized background service.
+## Important limitations
+- **No Google Navigation SDK yet**: route preview, ETA, rerouting, stops, fuel search, and start-ride guidance are not operational. The UI explicitly labels previews. The embedded map requires a Google Maps SDK Android API key and billing-enabled Google Cloud project.
+- **No background foreground service yet**: reconnect attempts occur only while the Android activity/process remains alive. Not guaranteed after Android kills the app or on a locked screen.
+- **ANCS parsing is experimental**: the Apple Data Source response can be split over multiple BLE packets; some iOS devices may not supply all attributes or caller names. The parser currently assumes ordered responses and requests 3 attributes. We must validate it against your iPhone. This code does not answer/reject calls.
+- No iPhone signal strength or WhatsApp location-card extraction.
+- For public release, secure app signing, notification privacy controls, Bluetooth service architecture, and extensive testing are required.
 
-## Important
-- Android 10 BLE scans need Location permission and device Location enabled. Keep the app in the foreground for testing.
-- The Android GATT connection may disconnect; record the on-screen status and category events. Never treat a connection as proof that call control works.
-- The prototype uses a generic bonded-device scan and may need tuning for the specific iPhone. No performance or connection reliability claims have been validated.
-- Google Maps API keys in Android APKs are extractable; restrict the key by Android package name and signing certificate. GitHub Actions debug signing certificates can change across builds, so for persistent map use configure a stable signing key later.
+## Install via GitHub Actions
+1. Replace files in the root of your existing `sanju1301/Ridepilot` repository with the **contents** of this package, keeping `.github/workflows/build.yml`.
+2. Commit to `main`; go to Actions > **Build RidePilot debug APK**. If the workflow succeeds, download the `RidePilot-v0.3-debug-APK` artifact ZIP and install `app-debug.apk` on the Realme 5.
+3. Enable Bluetooth **and Android Location**, allow RidePilot location permission.
+4. Pair iPhone in Android Bluetooth settings first. Tap the top-right iPhone status or settings icon > select paired SANJU > connect.
+5. Observe `Services ready`, `Connected • ANCS listening`, and iPhone battery. Have someone call or send a WhatsApp/Instagram notification while the iPhone is locked. Do not share personal notification contents in public GitHub issues.
+
+## Maps key
+Add `GOOGLE_MAPS_API_KEY` to GitHub repository **Settings > Secrets and variables > Actions**. Enable **Maps SDK for Android** and billing in Google Cloud. The package name is `com.ridepilot.ridepilot`. Restrict key by Android application ID and debug signing SHA-1. GitHub debug keys may change across runners; a stable signing key is needed for reproducible map authorization. Never commit an unrestricted key.
+
+## Next engineering tasks
+1. Test BLE on-device; address GATT disconnects, ANCS authorization, data framing, UID/action tracking, and lifecycle service.
+2. Integrate **native Google Navigation SDK** with Flutter platform view and actual routes, ETA, route overview, recenter, pinch/rotate and turn-by-turn.
+3. Implement Google Places fuel stations and persistent main-destination/waypoint trip state.
+4. Profile memory, battery and frame rate on Realme 5 before Play Store release.

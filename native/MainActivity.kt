@@ -4,8 +4,8 @@ import android.Manifest
 import android.bluetooth.*
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
+import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.ActivityCompat
@@ -14,103 +14,166 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.util.UUID
+import java.util.ArrayDeque
 
+/** Android 10 ANCS diagnostic implementation. Keep the app open during first tests. */
 class MainActivity : FlutterActivity() {
-    private val handler = Handler(Looper.getMainLooper())
-    private val batteryService = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
-    private val batteryLevel = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
-    private val ancsService = UUID.fromString("7905f431-b5ce-4e99-a40f-4b1e122d00d0")
-    private val ancsSource = UUID.fromString("9fbf120d-6301-42d9-8c58-25e699a21dbd")
-    private val cccd = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-    private var sink: EventChannel.EventSink? = null
-    private var gatt: BluetoothGatt? = null
-    private var ready = false
-    private var pendingBatteryRead = false
-    private var scanning = false
-    private var scanCallback: ScanCallback? = null
-    private val bt get() = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
-    private fun emit(type: String, value: Any) = handler.post { sink?.success(mapOf("type" to type, "value" to value)) }
-    private fun allowed(): Boolean = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    private fun requestPermission() { ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 103) }
+ private val main = Handler(Looper.getMainLooper())
+ private val prefs by lazy { getSharedPreferences("ridepilot_ble", Context.MODE_PRIVATE) }
+ private val manager by lazy { getSystemService(BLUETOOTH_SERVICE) as BluetoothManager }
+ private val adapter get() = manager.adapter
+ private val batterySvc = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+ private val batteryChr = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
+ private val ancsSvc = UUID.fromString("7905f431-b5ce-4e99-a40f-4b1e122d00d0")
+ private val sourceId = UUID.fromString("9fbf120d-6301-42d9-8c58-25e699a21dbd")
+ private val dataId = UUID.fromString("22eac6e9-24d6-4bb5-be44-b36ace7c7bfb")
+ private val controlId = UUID.fromString("69d1d8f3-45e1-49a8-9821-9bbdfdaad9d9")
+ private val cccd = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+ private var events: EventChannel.EventSink? = null
+ private var gatt: BluetoothGatt? = null
+ private var scanning = false
+ private var scanCallback: ScanCallback? = null
+ private var selectedAddress: String? = null
+ private var userDisconnect = false
+ private var retry = 0
+ private var connected = false
+ private var ready = false
+ private var subscriptions = 0
+ private var busy = false
+ private val queue = ArrayDeque<Int>()
+ private var activeUid: Int? = null
+ private var pending = ArrayList<Byte>()
+ private val timeout = Runnable { if (busy) { busy = false; activeUid = null; pending.clear(); pump() } }
+ private val reconnect = Runnable { selectedAddress?.let { connect(it) } }
+ private fun permitted() = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+ private fun notify(type:String, value:Any) { main.post { events?.success(mapOf("type" to type, "value" to value)) } }
+ private fun state(s:String) = notify("state",s)
+ private fun fail(s:String) = notify("error",s)
 
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "ridepilot/ble_events").setStreamHandler(object: EventChannel.StreamHandler {
-            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) { sink = events }
-            override fun onCancel(arguments: Any?) { sink = null }
-        })
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ridepilot/ble").setMethodCallHandler { call, result ->
-            when(call.method) {
-                "scan" -> { if (!allowed()) { requestPermission(); result.error("PERMISSION", "Grant Location permission and retry", null) } else { scan(); result.success(null) } }
-                "disconnect" -> { stopScan(); gatt?.disconnect(); result.success(null) }
-                "readBattery" -> { if (!ready) { pendingBatteryRead = true; emit("state", "Waiting for Bluetooth services before battery read"); result.success(null) } else { readBatteryNow(); result.success(null) } }
-                else -> result.notImplemented()
-            }
-        }
-    }
-    private fun scan() {
-        stopScan()
-        if(!bt.isEnabled) { emit("error", "Enable Bluetooth first"); return }
-        val scanner = bt.bluetoothLeScanner ?: run { emit("error", "BLE scanner unavailable"); return }
-        emit("state", "Scanning for paired iPhone (15 seconds)")
-        scanCallback = object: ScanCallback() {
-            override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val device = result.device
-                @Suppress("DEPRECATION") val bonded = device.bondState == BluetoothDevice.BOND_BONDED
-                if(bonded && device.name?.isNotBlank() == true) {
-                    stopScan()
-                    emit("state", "Connecting to paired ${device.name}")
-                    ready = false
-                    gatt?.close()
-                    gatt = device.connectGatt(this@MainActivity, false, callback, BluetoothDevice.TRANSPORT_LE)
-                }
-            }
-            override fun onScanFailed(errorCode: Int) { scanning = false; emit("error", "BLE scan failed: $errorCode") }
-        }
-        scanning = true
-        scanner.startScan(scanCallback)
-        handler.postDelayed({ if(scanning) { stopScan(); emit("state", "No paired BLE device found") } },15000)
-    }
-    private fun stopScan() { if(scanning && allowed()) { try { bt.bluetoothLeScanner?.stopScan(scanCallback) } catch(_:Exception) {} }; scanning = false; scanCallback = null }
-    private val callback = object: BluetoothGattCallback() {
-        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            if(status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) { emit("state", "Connected; discovering services"); g.discoverServices() }
-            else { ready = false; emit("state", "Disconnected (status $status)"); g.close(); if(gatt === g) gatt = null }
-        }
-        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            if(status != BluetoothGatt.GATT_SUCCESS) { emit("error", "Service discovery failed: $status"); return }
-            ready = true
-            val hasBattery = g.getService(batteryService)?.getCharacteristic(batteryLevel) != null
-            emit("state", "Services ready | Battery: ${if(hasBattery) "found" else "missing"} | ANCS: ${if(g.getService(ancsService)!=null) "found" else "missing"}")
-            val source = g.getService(ancsService)?.getCharacteristic(ancsSource)
-            if(source != null) {
-                g.setCharacteristicNotification(source, true)
-                val descriptor = source.getDescriptor(cccd)
-                if(descriptor != null) { descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE; g.writeDescriptor(descriptor) }
-            }
-            if (pendingBatteryRead && source == null) { pendingBatteryRead = false; readBatteryNow() }
-        }
-        override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            emit("state", "ANCS subscription ${if(status == BluetoothGatt.GATT_SUCCESS) "ready" else "failed ($status)"}")
-            if(pendingBatteryRead) { pendingBatteryRead = false; readBatteryNow() }
-        }
-        @Suppress("DEPRECATION") override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            if(status == BluetoothGatt.GATT_SUCCESS && characteristic.uuid == batteryLevel) emit("battery", characteristic.value?.firstOrNull()?.toInt()?.and(255) ?: -1)
-            else emit("error", "GATT read status $status")
-        }
-        @Suppress("DEPRECATION") override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-            val bytes = characteristic.value ?: return
-            if(characteristic.uuid == ancsSource && bytes.size >= 8) {
-                val uid = (4..7).fold(0L) { acc, i -> acc or ((bytes[i].toLong() and 255) shl ((i-4)*8)) }
-                emit("ancs", "event=${bytes[0].toInt() and 255}, category=${bytes[2].toInt() and 255}, uid=$uid")
-            } else if(characteristic.uuid == batteryLevel && bytes.isNotEmpty()) emit("battery", bytes[0].toInt() and 255)
-        }
-    }
-    private fun readBatteryNow() {
-        val characteristic = gatt?.getService(batteryService)?.getCharacteristic(batteryLevel)
-        if(characteristic == null) { emit("error", "Battery service unavailable after discovery; check selected device and pairing"); return }
-        if(!allowed()) { emit("error", "Bluetooth/location permission missing"); return }
-        if(gatt?.readCharacteristic(characteristic) != true) emit("error", "Battery read could not be started")
-    }
-    override fun onDestroy() { stopScan(); gatt?.close(); super.onDestroy() }
+ override fun configureFlutterEngine(engine:FlutterEngine) {
+  super.configureFlutterEngine(engine)
+  EventChannel(engine.dartExecutor.binaryMessenger,"ridepilot/ble_events").setStreamHandler(object:EventChannel.StreamHandler {
+   override fun onListen(arguments:Any?, sink:EventChannel.EventSink?) { events=sink; state("Ready. Select your paired iPhone.") }
+   override fun onCancel(arguments:Any?) { events=null }
+  })
+  MethodChannel(engine.dartExecutor.binaryMessenger,"ridepilot/ble").setMethodCallHandler { call,result ->
+   when(call.method) {
+    "paired" -> { if (!permitted()) { ActivityCompat.requestPermissions(this,arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),301); result.error("PERMISSION","Allow location permission, then retry",null) } else {
+      val list = adapter.bondedDevices.map { mapOf("name" to (it.name ?: "Bluetooth device"), "address" to it.address) }
+      result.success(list)
+    } }
+    "connect" -> { val addr=call.argument<String>("address") ?: prefs.getString("address",null); if(addr==null) result.error("NO_DEVICE","Select a paired iPhone",null) else { userDisconnect=false; selectedAddress=addr; prefs.edit().putString("address",addr).apply(); retry=0; connect(addr); result.success(null) } }
+    "saved" -> result.success(prefs.getString("address",null))
+    "scan" -> { scan(); result.success(null) }
+    "disconnect" -> { userDisconnect=true; main.removeCallbacks(reconnect); stopScan(); gatt?.disconnect(); state("Disconnected by user"); result.success(null) }
+    "readBattery" -> { readBattery(); result.success(null) }
+    else -> result.notImplemented()
+   }
+  }
+ }
+ private fun connect(address:String) {
+  if(!permitted()) { fail("Grant Location permission and enable device Location"); return }
+  if(!adapter.isEnabled) { fail("Enable Bluetooth"); return }
+  main.removeCallbacks(reconnect)
+  stopScan()
+  gatt?.close(); gatt=null; connected=false; ready=false; subscriptions=0; busy=false; queue.clear(); pending.clear()
+  try { val device=adapter.getRemoteDevice(address); state("Connecting to ${device.name ?: address}"); gatt=device.connectGatt(this,false,callback,BluetoothDevice.TRANSPORT_LE) }
+  catch(e:Exception) { fail("Connect failed: ${e.message}"); scheduleReconnect() }
+ }
+ private fun scheduleReconnect() {
+  if(userDisconnect || selectedAddress==null) return
+  val delays = longArrayOf(2000,5000,10000,20000,30000,60000)
+  val delay=delays[retry.coerceAtMost(delays.lastIndex)]; retry++
+  state("Disconnected. Retrying in ${delay/1000}s")
+  main.removeCallbacks(reconnect); main.postDelayed(reconnect,delay)
+ }
+ private fun scan() {
+  if(!permitted()) { ActivityCompat.requestPermissions(this,arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),301); return }
+  if(!adapter.isEnabled) { fail("Enable Bluetooth"); return }
+  stopScan(); state("Scanning 12 seconds. Pair the iPhone in Android Bluetooth settings first.")
+  scanCallback=object:ScanCallback() {
+   override fun onScanResult(callbackType:Int,result:ScanResult) {
+    val device=result.device
+    if(device.bondState==BluetoothDevice.BOND_BONDED) notify("found",mapOf("name" to (device.name ?: "Paired BLE device"),"address" to device.address))
+   }
+   override fun onScanFailed(code:Int) { scanning=false; fail("Scan error $code") }
+  }
+  scanning=true; adapter.bluetoothLeScanner?.startScan(scanCallback)
+  main.postDelayed({ if(scanning) { stopScan(); state("Scan finished. Select a paired device.") } },12000)
+ }
+ private fun stopScan() { if(scanning && permitted()) try { adapter.bluetoothLeScanner?.stopScan(scanCallback) } catch(_:Exception) {} ; scanning=false; scanCallback=null }
+ private fun subscribe(g:BluetoothGatt,id:UUID):Boolean {
+  val ch=g.getService(ancsSvc)?.getCharacteristic(id) ?: return false
+  val desc=ch.getDescriptor(cccd) ?: return false
+  if(!g.setCharacteristicNotification(ch,true)) return false
+  @Suppress("DEPRECATION") desc.value=BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+  @Suppress("DEPRECATION") return g.writeDescriptor(desc)
+ }
+ private fun readBattery() {
+  if(!ready) { fail("Services not ready; wait for Connected / Services ready"); return }
+  val ch=gatt?.getService(batterySvc)?.getCharacteristic(batteryChr)
+  if(ch==null) { fail("iPhone Battery Level characteristic unavailable"); return }
+  if(gatt?.readCharacteristic(ch)!=true) fail("Battery read could not start")
+ }
+ private fun pump() {
+  if(busy || !ready || subscriptions<2 || queue.isEmpty()) return
+  val uid=queue.removeFirst(); val ch=gatt?.getService(ancsSvc)?.getCharacteristic(controlId) ?: return
+  // ANCS command 0: UID + AppIdentifier(0), Title(1,max64), Subtitle(2,max64).
+  val request=byteArrayOf(0,(uid and 255).toByte(),((uid ushr 8) and 255).toByte(),((uid ushr 16) and 255).toByte(),((uid ushr 24) and 255).toByte(),0,1,64,0,2,64,0)
+  activeUid=uid; pending.clear(); busy=true
+  @Suppress("DEPRECATION") ch.value=request
+  @Suppress("DEPRECATION") if(gatt?.writeCharacteristic(ch)!=true) { busy=false; activeUid=null; fail("ANCS attribute request rejected"); pump() }
+  else main.postDelayed(timeout,3500)
+ }
+ private fun parseResponse() {
+  val bytes=pending.map { it.toInt() and 255 }
+  if(bytes.size<5 || bytes[0]!=0) return
+  var pos=5; val attrs=mutableMapOf<Int,String>()
+  while(pos+3<=bytes.size) {
+   val id=bytes[pos]; val len=bytes[pos+1] or (bytes[pos+2] shl 8); pos+=3
+   if(len>1024 || pos+len>bytes.size) return
+   attrs[id]=String(ByteArray(len){bytes[pos+it].toByte()},Charsets.UTF_8); pos+=len
+  }
+  if(attrs.containsKey(0) && attrs.containsKey(1) && attrs.containsKey(2)) {
+   val app=attrs[0].orEmpty(); val title=attrs[1].orEmpty(); val subtitle=attrs[2].orEmpty()
+   val kind=when { app.contains("whatsapp",true)->"WhatsApp"; app.contains("instagram",true)->"Instagram"; else->"Other" }
+   // Phone calls are categorized by the ANCS source event, sent separately.
+   notify("notification",mapOf("app" to kind,"appId" to app,"title" to title,"subtitle" to subtitle,"uid" to (activeUid ?: -1)))
+   busy=false; activeUid=null; pending.clear(); main.removeCallbacks(timeout); pump()
+  }
+ }
+ private val callback=object:BluetoothGattCallback() {
+  override fun onConnectionStateChange(g:BluetoothGatt,status:Int,newState:Int) {
+   if(status==BluetoothGatt.GATT_SUCCESS && newState==BluetoothProfile.STATE_CONNECTED) {
+    connected=true; retry=0; state("Connected; discovering services"); if(!g.discoverServices()) fail("Service discovery could not start")
+   } else { if(gatt !== g) { g.close(); return }; connected=false; ready=false; state("Disconnected (GATT $status)"); g.close(); gatt=null; scheduleReconnect() }
+  }
+  override fun onServicesDiscovered(g:BluetoothGatt,status:Int) {
+   if(status!=BluetoothGatt.GATT_SUCCESS) { fail("Discovery failed: $status"); return }
+   ready=true; val hasBattery=g.getService(batterySvc)?.getCharacteristic(batteryChr)!=null
+   state("Services ready • Battery ${if(hasBattery) "found" else "missing"} • ANCS ${if(g.getService(ancsSvc)!=null) "found" else "missing"}")
+   if(g.getService(ancsSvc)!=null && subscribe(g,dataId)) subscriptions=0
+   else { subscriptions=0; if(hasBattery) readBattery() }
+  }
+  override fun onDescriptorWrite(g:BluetoothGatt,descriptor:BluetoothGattDescriptor,status:Int) {
+   if(status!=BluetoothGatt.GATT_SUCCESS) { fail("ANCS subscription failed: $status"); return }
+   if(descriptor.characteristic.uuid==dataId) { subscriptions=1; if(!subscribe(g,sourceId)) fail("Notification Source subscription failed") }
+   else if(descriptor.characteristic.uuid==sourceId) { subscriptions=2; state("Connected • ANCS listening"); readBattery(); pump() }
+  }
+  @Suppress("DEPRECATION") override fun onCharacteristicRead(g:BluetoothGatt,ch:BluetoothGattCharacteristic,status:Int) {
+   if(status==BluetoothGatt.GATT_SUCCESS && ch.uuid==batteryChr && !ch.value.isNullOrEmpty()) notify("battery",ch.value[0].toInt() and 255)
+   else if(ch.uuid==batteryChr) fail("Battery read GATT status $status")
+  }
+  @Suppress("DEPRECATION") override fun onCharacteristicChanged(g:BluetoothGatt,ch:BluetoothGattCharacteristic) {
+   val bytes=ch.value ?: return
+   if(ch.uuid==sourceId && bytes.size>=8) {
+    val uid=(0..3).fold(0){acc,i->acc or ((bytes[i+4].toInt() and 255) shl (8*i))}
+    val event=bytes[0].toInt() and 255; val category=bytes[2].toInt() and 255
+    notify("ancs",mapOf("event" to event,"category" to category,"uid" to uid))
+    if(event==0 && (category==1 || category==2 || category==4)) { if(queue.size<20) queue.addLast(uid); pump() }
+   } else if(ch.uuid==dataId) { if(busy) { bytes.forEach { if(pending.size<4096) pending.add(it) }; parseResponse() } }
+   else if(ch.uuid==batteryChr && bytes.isNotEmpty()) notify("battery",bytes[0].toInt() and 255)
+  }
+ }
+ override fun onDestroy() { userDisconnect=true; main.removeCallbacks(reconnect); main.removeCallbacks(timeout); stopScan(); gatt?.close(); super.onDestroy() }
 }
