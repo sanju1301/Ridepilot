@@ -6,6 +6,11 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.content.Intent;
+import android.content.Context;
+import android.location.LocationManager;
+import android.provider.Settings;
+import androidx.appcompat.app.AlertDialog;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -29,6 +34,8 @@ public final class NativeNavigationActivity extends AppCompatActivity {
  private Button start;
  private boolean routeReady=false;
  private boolean guiding=false;
+ private boolean awaitingLocation=false;
+ private boolean routePending=false;
  private double lat,lng;
  private String title;
  private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density);}
@@ -53,26 +60,55 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   bottom.addView(row);
   FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);bp.setMargins(dp(10),0,dp(10),dp(18));root.addView(bottom,bp);
   back.setOnClickListener(v->finish());overview.setOnClickListener(v->{if(map!=null)map.showRouteOverview();});
-  start.setOnClickListener(v->{if(navigator==null||!routeReady)return;if(guiding){navigator.stopGuidance();guiding=false;start.setText("Start Ride");status.setText("Route preview • guidance stopped");}else{navigator.startGuidance();guiding=true;start.setText("Stop Ride");status.setText("Navigation active • Google guidance");}});
+  start.setOnClickListener(v->{if(!routeReady){retryRoute();return;}if(navigator==null)return;if(guiding){navigator.stopGuidance();guiding=false;start.setText("Start Ride");status.setText("Route preview • guidance stopped");}else{navigator.startGuidance();guiding=true;start.setText("Stop Ride");status.setText("Navigation active • Google guidance");}});
   if(Double.isNaN(lat)||Double.isNaN(lng)){status.setText("Invalid destination coordinates");return;}
   initialize();
  }
+ private boolean isDeviceLocationEnabled(){
+  LocationManager lm=(LocationManager)getSystemService(Context.LOCATION_SERVICE);
+  return lm!=null && lm.isLocationEnabled();
+ }
+ private void showLocationPrompt(String message){
+  if(isFinishing()||isDestroyed())return;
+  status.setText(message);
+  new AlertDialog.Builder(this).setTitle("Enable device location")
+    .setMessage("RidePilot has app permission, but Android's main Location/GPS switch may be off. Turn on Location and High accuracy, then return to RidePilot.")
+    .setPositiveButton("Location settings",(d,w)->startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)))
+    .setNegativeButton("Retry",(d,w)->retryRoute()).show();
+ }
+ private void retryRoute(){
+  if(ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
+   ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.ACCESS_FINE_LOCATION},71);return;
+  }
+  if(!isDeviceLocationEnabled()){awaitingLocation=true;showLocationPrompt("Android device Location is OFF. Enable it to calculate routes.");return;}
+  if(navigator==null){initialize();return;}
+  if(!routePending)calculate();
+ }
+ @Override protected void onResume(){super.onResume();if(awaitingLocation){awaitingLocation=false;getWindow().getDecorView().postDelayed(this::retryRoute,800);}}
  private void initialize(){
   if(ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.ACCESS_FINE_LOCATION},71);return;}
+  if(!isDeviceLocationEnabled()){awaitingLocation=true;showLocationPrompt("Turn on Android Location/GPS in quick settings.");return;}
   NavigationApi.getNavigator(this,new NavigationApi.NavigatorListener(){
    @Override public void onNavigatorReady(@NonNull Navigator nav){if(isFinishing()||isDestroyed())return;navigator=nav;status.setText("Google Navigation ready • calculating route");map.getMapAsync(googleMap->googleMap.followMyLocation(CameraPerspective.TILTED));calculate();}
    @Override public void onError(@NavigationApi.ErrorCode int code){if(!isFinishing())status.setText("Native navigation error "+code+" • check authorization/terms");}
   });
  }
  private void calculate(){
+  if(routePending)return;
+  if(!isDeviceLocationEnabled()){awaitingLocation=true;showLocationPrompt("Device Location is disabled. Please enable GPS.");return;}
+  routePending=true;
+  status.setText("Acquiring GPS and calculating route…");
   try{
    Waypoint waypoint=Waypoint.builder().setLatLng(lat,lng).setTitle(title).build();
    RoutingOptions options=new RoutingOptions();options.travelMode(RoutingOptions.TravelMode.TWO_WHEELER);
    navigator.setDestination(waypoint,options).setOnResultListener(code->runOnUiThread(()->{
-    if(code==Navigator.RouteStatus.OK){routeReady=true;start.setEnabled(true);status.setText("Route ready • review map then Start Ride");map.showRouteOverview();}
+    routePending=false;
+    if(code==Navigator.RouteStatus.LOCATION_DISABLED){awaitingLocation=true;showLocationPrompt("Android Location is switched off. Enable GPS and retry.");}
+    else if(code==Navigator.RouteStatus.LOCATION_UNKNOWN){status.setText("Waiting for GPS fix. Move near a window or outdoors, then tap Retry.");start.setText("Retry GPS");start.setEnabled(true);}
+    else if(code==Navigator.RouteStatus.OK){routeReady=true;start.setEnabled(true);status.setText("Route ready • review map then Start Ride");map.showRouteOverview();}
     else status.setText("Route unavailable: "+code+" • try another destination");
    }));
-  }catch(Exception e){status.setText("Route error: "+e.getMessage());}
+  }catch(Exception e){routePending=false;status.setText("Route error: "+e.getMessage());}
  }
  @Override public void onRequestPermissionsResult(int code,@NonNull String[] p,@NonNull int[] result){super.onRequestPermissionsResult(code,p,result);if(code==71&&result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED)initialize();else status.setText("Location permission required");}
  @Override public void onDestroy(){if(navigator!=null&&guiding)navigator.stopGuidance();super.onDestroy();}

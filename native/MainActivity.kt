@@ -37,6 +37,8 @@ class MainActivity:FlutterActivity() {
     "saved"->result.success(getSharedPreferences("ridepilot_ble",MODE_PRIVATE).getString("address",null))
     "autoConnectEnabled"->result.success(!getSharedPreferences("ridepilot_ble",MODE_PRIVATE).getBoolean("manual_disconnect",false))
     "disconnect"->{startService(Intent(this,BleService::class.java).setAction(BleService.ACTION_DISCONNECT));result.success(null)}
+    "callAction"->{val uid=call.argument<Int>("uid")?:-1;val action=call.argument<Int>("action")?:-1
+     startService(Intent(this,BleService::class.java).setAction(BleService.ACTION_CALL).putExtra("uid",uid).putExtra("action",action));result.success(null)}
     "readBattery"->{startService(Intent(this,BleService::class.java).setAction(BleService.ACTION_BATTERY));result.success(null)}
     else->result.notImplemented()
    }

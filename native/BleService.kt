@@ -17,6 +17,7 @@ class BleService:Service(){
   const val ACTION_CONNECT="ridepilot.CONNECT"
   const val ACTION_DISCONNECT="ridepilot.DISCONNECT"
   const val ACTION_BATTERY="ridepilot.BATTERY"
+  const val ACTION_CALL="ridepilot.CALL_ACTION"
   @Volatile var instance:BleService?=null
   @Volatile var listener:EventChannel.EventSink?=null
  }
@@ -34,6 +35,8 @@ class BleService:Service(){
  private var batteryRequested=false
  private var attempts=0
  private var currentUid:Int?=null
+ private var pendingCallAction:Pair<Int,Int>?=null
+ private val callFlags=mutableMapOf<Int,Int>()
  private val pending=ArrayList<Byte>()
  private val requests=ArrayDeque<Int>()
  private val batterySvc=UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
@@ -61,6 +64,8 @@ class BleService:Service(){
    ACTION_CONNECT->{address=intent.getStringExtra("address")?:prefs.getString("address",null);if(address!=null){prefs.edit().putString("address",address).putBoolean("manual_disconnect",false).apply();manual=false;attempts=0;if(!connected)connect(address!!)}}
    ACTION_DISCONNECT->{manual=true;prefs.edit().putBoolean("manual_disconnect",true).apply();main.removeCallbacks(reconnect);gatt?.disconnect();state("Disconnected by user");stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()}
    ACTION_BATTERY->{batteryRequested=true;next()}
+   ACTION_CALL->{val uid=intent.getIntExtra("uid",-1);val action=intent.getIntExtra("action",-1);val flags=callFlags[uid]?:0
+    if(uid>=0&&action in 0..1&&((action==0&&(flags and 8)!=0)||(action==1&&(flags and 16)!=0))){pendingCallAction=Pair(uid,action);next()}else emit("error","Call action unavailable on this iPhone notification") }
    else->{address=prefs.getString("address",null);if(address!=null&&!prefs.getBoolean("manual_disconnect",false)&&!manual)connect(address!!)}
   }
   return START_STICKY
@@ -75,6 +80,14 @@ class BleService:Service(){
  @Suppress("DEPRECATION") private fun subscribe(g:BluetoothGatt,id:UUID):Boolean{val c=g.getService(ancsSvc)?.getCharacteristic(id)?:return false;val d=c.getDescriptor(cccd)?:return false;if(!g.setCharacteristicNotification(c,true))return false;d.value=BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE;return g.writeDescriptor(d)}
  @Suppress("DEPRECATION") private fun next(){
   if(!ready||operation||busy)return
+  if(subscriptions==2&&pendingCallAction!=null){
+   val action=pendingCallAction!!;pendingCallAction=null
+   val ch=gatt?.getService(ancsSvc)?.getCharacteristic(control)?:return
+   ch.value=byteArrayOf(2,(action.first and 255).toByte(),((action.first ushr 8) and 255).toByte(),((action.first ushr 16) and 255).toByte(),((action.first ushr 24) and 255).toByte(),action.second.toByte())
+   operation=true
+   if(gatt?.writeCharacteristic(ch)!=true){operation=false;emit("error","Could not send call action")}
+   return
+  }
   if(subscriptions==2&&requests.isNotEmpty()){
    val id=requests.removeFirst();val c=gatt?.getService(ancsSvc)?.getCharacteristic(control)?:return
    c.value=byteArrayOf(0,(id and 255).toByte(),((id ushr 8) and 255).toByte(),((id ushr 16) and 255).toByte(),((id ushr 24) and 255).toByte(),0,1,64,0,2,64,0,3,120,0)
@@ -98,8 +111,8 @@ class BleService:Service(){
   override fun onServicesDiscovered(g:BluetoothGatt,code:Int){main.post{if(gatt!==g)return@post;if(code!=BluetoothGatt.GATT_SUCCESS){state("Discovery error $code");schedule();return@post};ready=true;if(g.getService(ancsSvc)!=null&&subscribe(g,data)){}else{state("Connected • battery only");batteryRequested=true;next()}}}
   override fun onDescriptorWrite(g:BluetoothGatt,d:BluetoothGattDescriptor,code:Int){main.post{if(gatt!==g)return@post;if(code!=BluetoothGatt.GATT_SUCCESS){state("ANCS subscription error $code");return@post};if(d.characteristic.uuid==data){subscriptions=1;subscribe(g,source)}else if(d.characteristic.uuid==source){subscriptions=2;state("Connected • ANCS listening");batteryRequested=true;next();main.postDelayed(batteryTick,60000)}}}
   @Suppress("DEPRECATION") override fun onCharacteristicRead(g:BluetoothGatt,c:BluetoothGattCharacteristic,code:Int){val value=c.value;main.post{if(gatt!==g)return@post;operation=false;if(c.uuid==batteryChr&&code==BluetoothGatt.GATT_SUCCESS&&value!=null&&value.isNotEmpty())emit("battery",value[0].toInt() and 255);next()}}
-  override fun onCharacteristicWrite(g:BluetoothGatt,c:BluetoothGattCharacteristic,code:Int){main.post{if(gatt!==g)return@post;if(c.uuid==control){operation=false;if(code==BluetoothGatt.GATT_SUCCESS){busy=true;main.postDelayed(responseTimeout,4000)}else{currentUid=null;next()}}}}
-  @Suppress("DEPRECATION") override fun onCharacteristicChanged(g:BluetoothGatt,c:BluetoothGattCharacteristic){val bytes=c.value?:return;main.post{if(gatt!==g)return@post;if(c.uuid==source&&bytes.size>=8){val id=(0..3).fold(0){a,i->a or ((bytes[i+4].toInt() and 255) shl (8*i))};val event=bytes[0].toInt() and 255;val category=bytes[2].toInt() and 255;emit("ancs",mapOf("event" to event,"category" to category,"uid" to id));if(event==0&&(category==1||category==2||category==4)){if(requests.size<20)requests.addLast(id);next()}}else if(c.uuid==data&&busy){bytes.forEach{if(pending.size<4096)pending.add(it)};parse()}else if(c.uuid==batteryChr&&bytes.isNotEmpty())emit("battery",bytes[0].toInt() and 255)}}
+  override fun onCharacteristicWrite(g:BluetoothGatt,c:BluetoothGattCharacteristic,code:Int){main.post{if(gatt!==g)return@post;if(c.uuid==control){operation=false;if(code==BluetoothGatt.GATT_SUCCESS){if(currentUid!=null){busy=true;main.postDelayed(responseTimeout,4000)}else next()}else{currentUid=null;next()}}}}
+  @Suppress("DEPRECATION") override fun onCharacteristicChanged(g:BluetoothGatt,c:BluetoothGattCharacteristic){val bytes=c.value?:return;main.post{if(gatt!==g)return@post;if(c.uuid==source&&bytes.size>=8){val id=(0..3).fold(0){a,i->a or ((bytes[i+4].toInt() and 255) shl (8*i))};val event=bytes[0].toInt() and 255;val flags=bytes[1].toInt() and 255;val category=bytes[2].toInt() and 255;if(category==1){if(event==2)callFlags.remove(id) else callFlags[id]=flags};emit("ancs",mapOf("event" to event,"category" to category,"uid" to id,"positive" to ((flags and 8)!=0),"negative" to ((flags and 16)!=0)));if(event==0&&(category==1||category==2||category==4)){if(requests.size<20)requests.addLast(id);next()}}else if(c.uuid==data&&busy){bytes.forEach{if(pending.size<4096)pending.add(it)};parse()}else if(c.uuid==batteryChr&&bytes.isNotEmpty())emit("battery",bytes[0].toInt() and 255)}}
  }
  override fun onDestroy(){main.removeCallbacks(reconnect);main.removeCallbacks(batteryTick);main.removeCallbacks(responseTimeout);gatt?.close();instance=null;super.onDestroy()}
 }
