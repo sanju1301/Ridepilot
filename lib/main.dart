@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'search_page.dart';
+import 'route_planner.dart';
 import 'notification_history.dart';
 
 void main()=>runApp(const RidePilot());
@@ -57,7 +58,7 @@ class _DashboardState extends State<Dashboard>{
       ])));
  }
  Future<void> _openNavigation(SelectedDestination place)async{try{await nav.invokeMethod('open',{'title':place.name,'latitude':place.latitude,'longitude':place.longitude});}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Navigation: $e')));}}
- Future<void> _search()async{final dest=await Navigator.push<SelectedDestination>(context,MaterialPageRoute(builder:(_)=>const DestinationSearchPage()));if(dest!=null)await _openNavigation(dest);}
+ Future<void> _search()async{final dest=await Navigator.push<SelectedDestination>(context,MaterialPageRoute(builder:(_)=>const DestinationSearchPage()));if(dest!=null&&mounted)await Navigator.push(context,MaterialPageRoute(builder:(_)=>RoutePlanner(destination:dest)));}
  Future<void> _favorite(String name)async{final raw=favorites[name]??'';if(raw.isNotEmpty){final parts=raw.split('|');if(parts.length==3){final lat=double.tryParse(parts[1]),lng=double.tryParse(parts[2]);if(lat!=null&&lng!=null){await _openNavigation(SelectedDestination(parts[0],lat,lng));return;}}}final dest=await Navigator.push<SelectedDestination>(context,MaterialPageRoute(builder:(_)=>const DestinationSearchPage()));if(dest==null)return;final p=await SharedPreferences.getInstance();await p.setString('fav$name','${dest.name}|${dest.latitude}|${dest.longitude}');setState(()=>favorites[name]='${dest.name}|${dest.latitude}|${dest.longitude}');await _openNavigation(dest);}
  Widget _tile(String name,IconData icon)=>Expanded(child:InkWell(onTap:()=>_favorite(name),borderRadius:BorderRadius.circular(20),child:glass(Column(children:[Icon(icon,color:accent,size:28),const SizedBox(height:9),Text(name,style:const TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:3),Text((favorites[name]??'').isEmpty?'Set location':'Navigate',style:const TextStyle(fontSize:11,color:Colors.white70))]),padding:const EdgeInsets.symmetric(vertical:8,horizontal:4))));
  @override Widget build(BuildContext context)=>Scaffold(

@@ -1,0 +1,13 @@
+In the native_navigation "open" handler, replace the startActivity expression with:
+
+val stopRows=call.argument<List<Map<String,Any>>>("stops")?:emptyList()
+val names=ArrayList<String>()
+val coords=ArrayList<Double>()
+for(row in stopRows){
+ val a=(row["latitude"] as? Number)?.toDouble()
+ val b=(row["longitude"] as? Number)?.toDouble()
+ if(a!=null&&b!=null&&a in -90.0..90.0&&b in -180.0..180.0){names.add(row["name"] as? String?:"Stop");coords.add(a);coords.add(b)}
+}
+startActivity(Intent(this,NativeNavigationActivity::class.java).putExtra("lat",lat).putExtra("lng",lng).putExtra("title",call.argument<String>("title")?:"Destination").putStringArrayListExtra("stop_names",names).putExtra("stop_coords",coords.toDoubleArray()))
+
+Keep result.success(null) after this statement.

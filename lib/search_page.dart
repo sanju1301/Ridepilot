@@ -12,7 +12,8 @@ class SelectedDestination {
 }
 
 class DestinationSearchPage extends StatefulWidget {
- const DestinationSearchPage({super.key});
+ const DestinationSearchPage({super.key,this.initialQuery=''});
+ final String initialQuery;
  @override State<DestinationSearchPage> createState()=>_DestinationSearchPageState();
 }
 class _DestinationSearchPageState extends State<DestinationSearchPage> {
@@ -25,7 +26,7 @@ class _DestinationSearchPageState extends State<DestinationSearchPage> {
  String error='';
  List<Map<String,String>> predictions=[];
  List<Map<String,String>> recent=[];
- @override void initState(){super.initState();_loadRecent();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)focus.requestFocus();});}
+ @override void initState(){super.initState();_loadRecent();if(widget.initialQuery.isNotEmpty){text.text=widget.initialQuery;_type(widget.initialQuery);}WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)focus.requestFocus();});}
  Future<void> _loadRecent()async{final p=await SharedPreferences.getInstance();final rows=p.getStringList('ridepilot_recent')??[];if(!mounted)return;setState(()=>recent=rows.map((line){final parts=line.split('\t');return parts.length==4?{'name':parts[0],'lat':parts[1],'lng':parts[2],'id':parts[3]}:<String,String>{};}).where((e)=>e.isNotEmpty).toList());}
  Future<void> _save(SelectedDestination dest)async{final p=await SharedPreferences.getInstance();final row='${dest.name.replaceAll('\t',' ')}\t${dest.latitude}\t${dest.longitude}\t${dest.placeId}';final rows=p.getStringList('ridepilot_recent')??[];rows.removeWhere((r)=>r==row);rows.insert(0,row);if(rows.length>10)rows.removeRange(10,rows.length);await p.setStringList('ridepilot_recent',rows);}
  void _type(String query){debounce?.cancel();final seq=++requestId;if(query.trim().length<2){setState((){predictions=[];error='';loading=false;});return;}setState(()=>loading=true);debounce=Timer(const Duration(milliseconds:350),()async{try{final results=await places.invokeMethod<List<dynamic>>('autocomplete',{'query':query.trim()});if(!mounted||seq!=requestId)return;setState((){predictions=(results??[]).whereType<Map>().map((m)=>{'id':'${m['id']}','name':'${m['name']}','description':'${m['description']}'}).toList();loading=false;error='';});}catch(e){if(mounted&&seq==requestId)setState((){error='Search unavailable: $e';loading=false;});}});}

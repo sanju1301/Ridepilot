@@ -68,6 +68,11 @@ public final class NativeNavigationActivity extends AppCompatActivity {
  private Button button(String label){Button b=new Button(this);b.setText(label);b.setTextColor(Color.WHITE);b.setAllCaps(false);b.setBackground(glass());return b;}
  @Override public void onCreate(Bundle state){super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   lat=getIntent().getDoubleExtra("lat",Double.NaN);lng=getIntent().getDoubleExtra("lng",Double.NaN);title=getIntent().getStringExtra("title");if(title==null)title="Destination";
+  java.util.ArrayList<String> names=getIntent().getStringArrayListExtra("stop_names");
+  double[] coords=getIntent().getDoubleArrayExtra("stop_coords");
+  if(names!=null&&coords!=null){for(int i=0;i<names.size()&&2*i+1<coords.length;i++){
+    if(Double.isFinite(coords[2*i])&&Double.isFinite(coords[2*i+1]))stops.add(Waypoint.builder().setLatLng(coords[2*i],coords[2*i+1]).setTitle(names.get(i)).build());
+  }}
   FrameLayout root=new FrameLayout(this);root.setBackgroundColor(0xFF0A1826);setContentView(root);
   overlayRoot=root;active=this;
   FrameLayout mapContainer=new FrameLayout(this);int mapId=View.generateViewId();mapContainer.setId(mapId);root.addView(mapContainer,new FrameLayout.LayoutParams(-1,-1));
@@ -205,21 +210,9 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   });
  }
  private void promptStop(){
-  if(navigator==null){Toast.makeText(this,"Wait for navigation to initialize",Toast.LENGTH_SHORT).show();return;}
-  // Conservative stop input for now. A Google Places/map picker is still required.
-  LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(dp(18),0,dp(18),0);
-  EditText name=new EditText(this);name.setHint("Stop name");fields.addView(name);
-  EditText latitude=new EditText(this);latitude.setHint("Latitude, e.g. 12.9716");latitude.setInputType(8194);fields.addView(latitude);
-  EditText longitude=new EditText(this);longitude.setHint("Longitude, e.g. 77.5946");longitude.setInputType(8194);fields.addView(longitude);
-  new AlertDialog.Builder(this).setTitle("Add intermediate stop").setView(fields)
-   .setNegativeButton("Cancel",(d,w)->{})
-   .setPositiveButton("Add stop",(d,w)->{
-    try{double a=Double.parseDouble(latitude.getText().toString());double b=Double.parseDouble(longitude.getText().toString());
-     if(a < -90||a > 90||b < -180||b > 180)throw new NumberFormatException();
-     stops.add(Waypoint.builder().setLatLng(a,b).setTitle(name.getText().toString().trim().isEmpty()?"Stop":name.getText().toString()).build());
-     removeStopButton.setEnabled(true);calculate();
-    }catch(Exception ex){Toast.makeText(this,"Enter valid latitude and longitude",Toast.LENGTH_LONG).show();}
-   }).show();
+  new AlertDialog.Builder(this).setTitle("Add another destination")
+    .setMessage("Return to the route planner to search for an address or fuel station. Manual coordinates are no longer required.")
+    .setPositiveButton("OK",(d,w)->{}).show();
  }
  private void calculate(){
   if(routePending)return;
