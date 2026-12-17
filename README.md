@@ -1,69 +1,17 @@
-# RidePilot v0.6: Native Google Navigation migration
+# RidePilot v0.8 conservative patch kit
 
-**GitHub-ready source, NOT a locally compiled or device-tested APK.** This replaces the failing `google_navigation_flutter` integration with the same native Google Navigation SDK approach that initialized successfully in your Realme 5 test app.
+**This is a PATCH, not a complete standalone project.** Apply these files over your existing working v0.7.2 repository. Keep the existing `lib/main.dart`, `native/BleService.kt`, `native/MainActivity.kt`, `lib/search_page.dart`, `lib/notification_history.dart` and `.github/workflows/build.yml`.
 
-## Architecture
-- Flutter: premium navy glass dashboard, full-screen Places search, recent destinations, notification history and iPhone status.
-- Native Android **NavigationFragment**: launched as a second Activity **inside the same RidePilot APK**, not the separate Google Maps app. Route preview, Start/Stop Ride, native map gestures, camera follow and Overview. This is a deliberately conservative first integration; the Google map is not yet a Flutter PlatformView behind the dashboard. The navigation screen has its own glass-like header and controls.
-- Native Kotlin **BleService**: persistent foreground service with a visible ongoing Android notification, owns BLE GATT independent of Flutter Activity, retries when disconnected, keeps listening to ANCS, refreshes iPhone battery every 60 seconds. User-initiated Disconnect stops the service. Bluetooth connection may survive removal from Recents, but is **not guaranteed** if the user force-stops RidePilot, revokes permissions, disables Bluetooth, or Realme power management terminates the service.
-- Native Places SDK: name/address autocomplete and coordinates lookup; search selection launches native route preview.
+Changes:
+- Compact native navigation top and bottom glass controls, so recenter is less likely to be obscured.
+- Native notification card removes the app-name tag, keeping the branded icon and sender/preview.
+- `scripts/patch_dashboard.py` simplifies the dashboard text and adds `Developed by Sanjay Kariyanna` in the existing settings/device sheet. This is NOT a complete redesigned three-screen live-map dashboard.
+- `pubspec.yaml` version `0.8.0+12`. In-place APK update requires the same Android package and signing certificate as the installed version.
 
-## Setup and build
-1. Extract ZIP and upload the **contents** of `RidePilot_Native_v06` to the root of `sanju1301/Ridepilot`. Remove any old `google_navigation_flutter` reference and use the included `pubspec.yaml`.
-2. Keep GitHub secret `GOOGLE_MAPS_API_KEY`. The key needs Navigation SDK and Places API (New). Debug APK signing SHA-1 must match any Android app restriction. Do not commit the key.
-3. GitHub Actions > **Build RidePilot native navigation APK** > Run workflow. If successful, download `RidePilot-v0.6-NativeNav-APK` and extract `app-debug.apk`.
-4. Install on Realme 5. Grant Location and Bluetooth permissions. Open search, type a place name (e.g., Mumbai Central), select it. A native Google map opens **within RidePilot** and calculates the route. Tap Start Ride only after verifying route preview while stationary.
-5. Select paired SANJU in Bluetooth settings. The persistent Android notification should say RidePilot Bluetooth. Leave app using Home or swipe from Recents, then return to verify battery and ANCS updates. Check Realme battery optimization settings if the service is terminated.
+To apply: copy `native/NativeNavigationActivity.java`, `scripts/bootstrap.sh`, `scripts/patch_dashboard.py`, `scripts/make_brand_icons.py`, and `pubspec.yaml` into your existing repository. Do not delete other files. Run the existing GitHub Actions workflow.
 
-## Important limitations
-- No guarantee of zero lag or permanent Bluetooth connection. Background ANCS event history is **not persisted** if Flutter UI is absent; the service maintains the connection and events only while an attached Flutter event listener exists.
-- A force-stop or OS process kill can terminate foreground service. We do not bypass Android user control.
-- WhatsApp native shared-location coordinates, iPhone cellular signal and call answer/reject remain unverified.
-- Fuel-stop picker, trip restoration and native navigation ETA overlay are next-stage work.
-- The native map is a second in-app Activity, so Flutter notification cards do not overlay it yet. Google-native turn instructions remain available.
-- `google_navigation_flutter` has been removed entirely to avoid the observed terms-acceptance failure. Google native SDK may still prompt for terms on first use.
-- Android build toolchain is unavailable in this execution environment; **GitHub Actions must compile and validate this source**. If the build fails, capture the first compiler error, not only the final Gradle failure.
+Not included: new native map embedding on dashboard, Fuel Nearby/Add Stop, a fully rebuilt ANCS protocol parser, a guaranteed stable signing key, or a photorealistic graphic app icon. Those require additional implementation and Android-device validation.
 
-## Public release requirements
-Stable Android signing key; API key restricted by package and SHA-1; Play Store privacy disclosures; Google Maps/Navigation SDK legal notices; background connected-device foreground-service permission compliance; tests on Android 10 and newer.
+No Android APK was compiled here. If build fails, inspect the FIRST compiler error. Keep your working APK as backup.
 
-## v0.6.1 CI fix
-Removed the default Flutter counter-app widget test generated by `flutter create` and limited analysis to `lib/`. The old generated test referenced `MyApp` and `flutter_test`, which are not part of RidePilot. This is a build-scaffold correction, not a change to navigation or Bluetooth.
-
-## v0.6.2: Realme 5 fixes
-- The paired-device picker is now a draggable, scrollable `ListView` (35–94% of available sheet height), preventing the 308-pixel overflow and allowing selection of devices lower in the list.
-- Navigation distinguishes app permission from the Android **system Location/GPS switch**. A dialog opens system Location settings and retries when you return. `LOCATION_UNKNOWN` offers a retry after acquiring a GPS fix; this is not the same as a permission error.
-- Keep the main Android Location quick setting ON, select High Accuracy/Google Location Accuracy if available, and test near a window/outdoors. GPS cannot be enabled silently by RidePilot.
-- Auto-reconnect continues for the previously selected paired iPhone via foreground service. The first connection still requires selecting the correct device once; Android cannot reliably infer which of several bonded devices is your iPhone.
-- The service cannot guarantee connection when the iPhone is out of BLE range, Android force-stops the app, or vendor power management kills the process.
-- This source has **not** been compiled or tested on Realme 5 in this environment.
-
-## v0.6.3 design/call batch status
-- Compact Home/Office controls and search spacing are included. The navy translucent glass palette remains.
-- Incoming call caller title is read from ANCS when iOS supplies it. Accept/Reject buttons appear **only** if the ANCS notification advertises the corresponding positive/negative action flag. They send the ANCS Perform Notification Action command; call audio routing and actual iPhone acceptance/rejection remain unverified and device dependent. Do not assume these actions work until tested with an incoming call.
-- **Not yet pixel-matched to the three supplied mockup screens.** The initial dashboard still has a placeholder panel; Google map appears in the separate native RidePilot navigation activity after destination selection. The route preview and active ride are native views with glass controls, not the exact illustrated screens.
-- This batch is uncompiled in the current environment. Run GitHub Actions before installing.
-
-## v0.6.4 incremental changes
-- Version bumped to `0.6.4+8` (Android versionCode 8). Android in-place APK updates still require **exactly the same signing certificate** and application ID as the installed version. GitHub-hosted debug builds may not retain the same debug signing key across runs. Set up a persistent release keystore before relying on in-place updates.
-- Native navigation header reads connection status and battery from the BLE foreground service's shared preferences.
-- Native navigation footer collapses automatically when guidance starts; the compact control can expand it to Stop, Overview and Back, leaving more space for recentering.
-- **Not yet implemented:** map shown immediately on Flutter dashboard; full three-screen pixel match; fuel POI map selection and stop management; arrival-driven multi-stop routing. Those require native SDK event and map-click integration and are not falsely labeled complete.
-- Build and device test remain necessary.
-
-## v0.7 overlay milestone
-- Native navigation Activity now displays WhatsApp/Instagram ANCS notification cards over the live Google map, with a 10-second auto-dismiss and tap-to-dismiss. BLE service sends events directly to the active native screen without waiting for Flutter to reopen. Delivery still depends on iOS ANCS attribute retrieval, BLE signal, and the iPhone allowing notification previews; it cannot be guaranteed instantaneous.
-- Current badges are distinctive `● WA` and `◎ IG` text symbols, **not official WhatsApp or Instagram brand icons**. Official icons require licensed assets or a compliant icon package.
-- This does not implement live-map-on-dashboard, multi-stop routing, fuel search, or pixel-perfect mockup yet. Those remain pending.
-- VersionCode 9, but in-place installation requires stable signing certificate.
-
-## v0.7.1: arrival handling and branded icon build
-- Native `Navigator.ArrivalListener` handles final arrival with Trip Complete, stopping guidance. For a route with intermediate waypoints, it calls `continueToNextDestination()` and resumes guidance. Adding/removing intermediate waypoints remains pending.
-- GitHub bootstrap now fetches Simple Icons brand glyphs for WhatsApp and Instagram from pinned v16 CDN and converts them to Android PNG assets. These are recognizable trademark glyphs, not claims of endorsement by Meta. Build requires network access and the conversion step must succeed.
-
-## v0.7.2 ANCS reliability work
-- Fetch notification attributes for **all** ANCS Added and Modified events, not only three categories; do not silently drop at 20 items. Queue capacity 120 with explicit overflow diagnostics, deduplicate queued UIDs, prioritize incoming calls, retry a timed-out attribute request twice, and clear removed events.
-- Incoming call card is shown immediately from Notification Source on the native map. Caller title is filled in asynchronously after ANCS attribute response; Accept/Reject are enabled only when iOS advertises those actions.
-- WhatsApp/Instagram overlay uses only the bundled brand icon, sender and preview; no app-name tag.
-- No guarantee of 100% notification delivery: iOS controls ANCS availability, lock-screen preview disclosure, Bluetooth link and notification authorization. ANCS is event-driven and does not expose a reliable periodic inbox polling API.
-- The app still needs an actual GitHub Android build and a locked-iPhone stress test.
+The patch includes a lightweight custom turquoise motorcycle/navigation vector launcher icon, configured by bootstrap.

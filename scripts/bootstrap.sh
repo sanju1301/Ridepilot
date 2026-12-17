@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 flutter create --platforms=android --org com.ridepilot --project-name ridepilot .
+python3 scripts/patch_dashboard.py
+mkdir -p android/app/src/main/res/drawable
+cp native/res/drawable/ridepilot_app_icon.xml android/app/src/main/res/drawable/ridepilot_app_icon.xml
 # Flutter creates a default counter-app widget test and lint configuration.
 # Neither belongs to RidePilot; the template test references missing packages
 # and a nonexistent MyApp class. Remove only generated scaffold test files.
@@ -36,6 +39,7 @@ s=s.replace('</application>',f'''<meta-data android:name="com.google.android.geo
         <activity android:name="com.ridepilot.ridepilot.NativeNavigationActivity" android:exported="false" android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
         <service android:name="com.ridepilot.ridepilot.BleService" android:exported="false" android:foregroundServiceType="connectedDevice" android:stopWithTask="false" />
     </application>''')
+s=s.replace("android:icon="@mipmap/ic_launcher"", "android:icon="@drawable/ridepilot_app_icon"")
 manifest.write_text(s)
 settings=Path('android/settings.gradle.kts')
 if settings.exists():
