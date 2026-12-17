@@ -94,6 +94,7 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);
   Button accept=button("Accept");Button reject=button("Reject");
   actions.addView(accept,new LinearLayout.LayoutParams(0,dp(50),1));actions.addView(reject,new LinearLayout.LayoutParams(0,dp(50),1));callRow.addView(actions);
+  accept.setBackgroundColor(Color.rgb(24,148,78));reject.setBackgroundColor(Color.rgb(206,46,58));
   accept.setOnClickListener(v->{if(shownCallUid>=0&&BleService.Companion.getInstance()!=null)BleService.Companion.getInstance().sendCallAction(shownCallUid,0);});
   reject.setOnClickListener(v->{if(shownCallUid>=0&&BleService.Companion.getInstance()!=null)BleService.Companion.getInstance().sendCallAction(shownCallUid,1);});
   FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);cp.setMargins(dp(14),dp(145),dp(14),0);root.addView(callRow,cp);
