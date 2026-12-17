@@ -1,0 +1,79 @@
+package com.ridepilot.ridepilot;
+
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.*;
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import com.google.android.gms.maps.GoogleMap.CameraPerspective;
+import com.google.android.libraries.navigation.NavigationApi;
+import com.google.android.libraries.navigation.NavigationFragment;
+import com.google.android.libraries.navigation.Navigator;
+import com.google.android.libraries.navigation.RoutingOptions;
+import com.google.android.libraries.navigation.Waypoint;
+
+/** Full-screen native map INSIDE the RidePilot APK, with RidePilot glass controls. */
+public final class NativeNavigationActivity extends AppCompatActivity {
+ private Navigator navigator;
+ private NavigationFragment map;
+ private TextView status;
+ private Button start;
+ private boolean routeReady=false;
+ private boolean guiding=false;
+ private double lat,lng;
+ private String title;
+ private int dp(int value){return (int)(value*getResources().getDisplayMetrics().density);}
+ private GradientDrawable glass(){GradientDrawable bg=new GradientDrawable();bg.setColor(0xEB192D42);bg.setCornerRadius(dp(22));bg.setStroke(dp(1),0x6665A9D5);return bg;}
+ private TextView text(String value,int size){TextView v=new TextView(this);v.setText(value);v.setTextColor(Color.WHITE);v.setTextSize(size);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
+ private Button button(String label){Button b=new Button(this);b.setText(label);b.setTextColor(Color.WHITE);b.setAllCaps(false);b.setBackground(glass());return b;}
+ @Override public void onCreate(Bundle state){super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  lat=getIntent().getDoubleExtra("lat",Double.NaN);lng=getIntent().getDoubleExtra("lng",Double.NaN);title=getIntent().getStringExtra("title");if(title==null)title="Destination";
+  FrameLayout root=new FrameLayout(this);root.setBackgroundColor(0xFF0A1826);setContentView(root);
+  FrameLayout mapContainer=new FrameLayout(this);int mapId=View.generateViewId();mapContainer.setId(mapId);root.addView(mapContainer,new FrameLayout.LayoutParams(-1,-1));
+  map=new NavigationFragment();getSupportFragmentManager().beginTransaction().replace(mapId,map).commitNow();
+  LinearLayout top=new LinearLayout(this);top.setOrientation(LinearLayout.VERTICAL);top.setPadding(dp(15),dp(10),dp(15),dp(10));top.setBackground(glass());
+  TextView brand=text("RidePilot  •  Motorcycle route",15);brand.setTypeface(null,Typeface.BOLD);top.addView(brand);
+  status=text("Initializing native Google Navigation…",13);status.setMaxLines(3);top.addView(status);
+  FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);tp.setMargins(dp(12),dp(18),dp(12),0);root.addView(top,tp);
+  LinearLayout bottom=new LinearLayout(this);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setPadding(dp(12),dp(10),dp(12),dp(10));bottom.setBackground(glass());
+  TextView destination=text(title,19);destination.setTypeface(null,Typeface.BOLD);destination.setMaxLines(2);bottom.addView(destination);
+  LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+  start=button("Start Ride");start.setEnabled(false);row.addView(start,new LinearLayout.LayoutParams(0,dp(55),1));
+  Button overview=button("Overview");row.addView(overview,new LinearLayout.LayoutParams(0,dp(55),1));
+  Button back=button("Back");row.addView(back,new LinearLayout.LayoutParams(0,dp(55),1));
+  bottom.addView(row);
+  FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);bp.setMargins(dp(10),0,dp(10),dp(18));root.addView(bottom,bp);
+  back.setOnClickListener(v->finish());overview.setOnClickListener(v->{if(map!=null)map.showRouteOverview();});
+  start.setOnClickListener(v->{if(navigator==null||!routeReady)return;if(guiding){navigator.stopGuidance();guiding=false;start.setText("Start Ride");status.setText("Route preview • guidance stopped");}else{navigator.startGuidance();guiding=true;start.setText("Stop Ride");status.setText("Navigation active • Google guidance");}});
+  if(Double.isNaN(lat)||Double.isNaN(lng)){status.setText("Invalid destination coordinates");return;}
+  initialize();
+ }
+ private void initialize(){
+  if(ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.ACCESS_FINE_LOCATION},71);return;}
+  NavigationApi.getNavigator(this,new NavigationApi.NavigatorListener(){
+   @Override public void onNavigatorReady(@NonNull Navigator nav){if(isFinishing()||isDestroyed())return;navigator=nav;status.setText("Google Navigation ready • calculating route");map.getMapAsync(googleMap->googleMap.followMyLocation(CameraPerspective.TILTED));calculate();}
+   @Override public void onError(@NavigationApi.ErrorCode int code){if(!isFinishing())status.setText("Native navigation error "+code+" • check authorization/terms");}
+  });
+ }
+ private void calculate(){
+  try{
+   Waypoint waypoint=Waypoint.builder().setLatLng(lat,lng).setTitle(title).build();
+   RoutingOptions options=new RoutingOptions();options.travelMode(RoutingOptions.TravelMode.TWO_WHEELER);
+   navigator.setDestination(waypoint,options).setOnResultListener(code->runOnUiThread(()->{
+    if(code==Navigator.RouteStatus.OK){routeReady=true;start.setEnabled(true);status.setText("Route ready • review map then Start Ride");map.showRouteOverview();}
+    else status.setText("Route unavailable: "+code+" • try another destination");
+   }));
+  }catch(Exception e){status.setText("Route error: "+e.getMessage());}
+ }
+ @Override public void onRequestPermissionsResult(int code,@NonNull String[] p,@NonNull int[] result){super.onRequestPermissionsResult(code,p,result);if(code==71&&result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED)initialize();else status.setText("Location permission required");}
+ @Override public void onDestroy(){if(navigator!=null&&guiding)navigator.stopGuidance();super.onDestroy();}
+}

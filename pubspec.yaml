@@ -1,15 +1,12 @@
 name: ridepilot
-description: Lightweight motorcycle navigation and iPhone BLE diagnostics.
+description: Motorcycle navigation and iPhone Bluetooth companion
 publish_to: none
-version: 0.5.2+6
+version: 0.6.0+7
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: '>=3.5.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
-  google_navigation_flutter: 0.13.0
-  permission_handler: ^12.0.1
   shared_preferences: ^2.3.2
-  url_launcher: ^6.3.1
 flutter:
   uses-material-design: true
