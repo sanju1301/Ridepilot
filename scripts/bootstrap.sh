@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 flutter create --platforms=android --org com.ridepilot --project-name ridepilot .
+# Flutter creates a default counter-app widget test and lint configuration.
+# Neither belongs to RidePilot; the template test references missing packages
+# and a nonexistent MyApp class. Remove only generated scaffold test files.
+rm -f test/widget_test.dart
+rm -f analysis_options.yaml
 mkdir -p android/app/src/main/kotlin/com/ridepilot/ridepilot
 mkdir -p android/app/src/main/java/com/ridepilot/ridepilot
 cp native/MainActivity.kt native/BleService.kt android/app/src/main/kotlin/com/ridepilot/ridepilot/
