@@ -39,7 +39,7 @@ s=s.replace('</application>',f'''<meta-data android:name="com.google.android.geo
         <activity android:name="com.ridepilot.ridepilot.NativeNavigationActivity" android:exported="false" android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
         <service android:name="com.ridepilot.ridepilot.BleService" android:exported="false" android:foregroundServiceType="connectedDevice" android:stopWithTask="false" />
     </application>''')
-s=s.replace("android:icon="@mipmap/ic_launcher"", "android:icon="@drawable/ridepilot_app_icon"")
+s=s.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@drawable/ridepilot_app_icon"')
 manifest.write_text(s)
 settings=Path('android/settings.gradle.kts')
 if settings.exists():
