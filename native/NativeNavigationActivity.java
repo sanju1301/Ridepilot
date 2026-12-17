@@ -67,12 +67,15 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   overlayRoot=root;active=this;
   FrameLayout mapContainer=new FrameLayout(this);int mapId=View.generateViewId();mapContainer.setId(mapId);root.addView(mapContainer,new FrameLayout.LayoutParams(-1,-1));
   map=new NavigationFragment();getSupportFragmentManager().beginTransaction().replace(mapId,map).commitNow();
-  LinearLayout top=new LinearLayout(this);top.setOrientation(LinearLayout.VERTICAL);top.setPadding(dp(12),dp(6),dp(12),dp(6));top.setBackground(glass());
-  TextView brand=text("RidePilot",14);brand.setTypeface(null,Typeface.BOLD);top.addView(brand);
-  status=text("Initializing native Google Navigation…",13);status.setMaxLines(1);top.addView(status);
-  bleStatus=text("Bluetooth • checking",12);top.addView(bleStatus);
+  // Small, non-interactive status pill in the upper-right; leave Google turn guidance visible.
+  LinearLayout top=new LinearLayout(this);
+  top.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+  top.setPadding(dp(10),dp(4),dp(10),dp(4));top.setBackground(glass());
+  status=text("",11);status.setVisibility(View.GONE);
+  bleStatus=text("ᛒ --",13);bleStatus.setSingleLine(true);top.addView(bleStatus);
+  FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-2,dp(34),Gravity.TOP|Gravity.RIGHT);
+  tp.setMargins(0,dp(8),dp(10),0);root.addView(top,tp);
   refreshBleStatus();
-  FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);tp.setMargins(dp(10),dp(8),dp(10),0);root.addView(top,tp);
   messageCard=text("",14);messageCard.setPadding(dp(14),dp(10),dp(14),dp(10));messageCard.setBackground(glass());messageCard.setVisibility(View.GONE);
   FrameLayout.LayoutParams np=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);np.setMargins(dp(14),dp(82),dp(14),0);root.addView(messageCard,np);
   messageCard.setOnClickListener(v->hideMessage());
@@ -90,17 +93,17 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   reject.setOnClickListener(v->{if(shownCallUid>=0&&BleService.Companion.getInstance()!=null)BleService.Companion.getInstance().sendCallAction(shownCallUid,1);});
   FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);cp.setMargins(dp(14),dp(145),dp(14),0);root.addView(callRow,cp);
   bottom=new LinearLayout(this);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setPadding(dp(8),dp(4),dp(8),dp(4));bottom.setBackground(glass());
-  TextView destination=text(title,14);destination.setTypeface(null,Typeface.BOLD);destination.setMaxLines(1);bottom.addView(destination);
+  TextView destination=text(title,14);destination.setTypeface(null,Typeface.BOLD);destination.setMaxLines(1);destination.setVisibility(View.GONE);bottom.addView(destination);
   row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
   start=button("Start Ride");start.setEnabled(false);row.addView(start,new LinearLayout.LayoutParams(0,dp(42),1));
   Button overview=button("Overview");row.addView(overview,new LinearLayout.LayoutParams(0,dp(42),1));
   Button back=button("Back");row.addView(back,new LinearLayout.LayoutParams(0,dp(42),1));
   bottom.addView(row);
-  expandButton=button("⌃  Ride controls");
+  expandButton=button("⌃  Controls");
   bottom.addView(expandButton,new LinearLayout.LayoutParams(-1,dp(36)));
   expandButton.setVisibility(View.GONE);
   expandButton.setOnClickListener(v->setFooterExpanded(!footerExpanded));
-  FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);bp.setMargins(dp(8),0,dp(8),dp(6));root.addView(bottom,bp);
+  FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);bp.setMargins(dp(8),0,dp(8),dp(0));root.addView(bottom,bp);
   back.setOnClickListener(v->finish());overview.setOnClickListener(v->{if(map!=null)map.showRouteOverview();});
   start.setOnClickListener(v->{if(!routeReady){retryRoute();return;}if(navigator==null)return;if(guiding){navigator.stopGuidance();guiding=false;start.setText("Start Ride");status.setText("Route preview • guidance stopped");setFooterExpanded(true);}else{navigator.startGuidance();guiding=true;start.setText("Stop Ride");status.setText("Navigation active • Google guidance");setFooterExpanded(false);}});
   if(Double.isNaN(lat)||Double.isNaN(lng)){status.setText("Invalid destination coordinates");return;}
@@ -134,13 +137,13 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   footerExpanded=expanded;
   row.setVisibility(expanded?View.VISIBLE:View.GONE);
   expandButton.setVisibility(expanded?View.GONE:View.VISIBLE);
-  expandButton.setText(expanded?"⌄  Collapse":"⌃  Stop / Overview / Back");
+  expandButton.setText(expanded?"⌄  Hide":"⌃  Controls");
  }
  private void refreshBleStatus(){
   android.content.SharedPreferences prefs=getSharedPreferences("ridepilot_ble",MODE_PRIVATE);
   String state=prefs.getString("connection_status","Disconnected");
   int battery=prefs.getInt("battery_percent",-1);
-  bleStatus.setText("ᛒ  "+(state.contains("Connected")?"Connected":"Disconnected")+(battery>=0?"  •  "+battery+"%":""));
+  bleStatus.setText("ᛒ "+(state.startsWith("Connected")?"●":"○")+(battery>=0?"  "+battery+"%":" --"));
  }
  private boolean isDeviceLocationEnabled(){
   LocationManager lm=(LocationManager)getSystemService(Context.LOCATION_SERVICE);
