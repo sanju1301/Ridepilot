@@ -15,6 +15,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.*;
+import java.util.ArrayList;
+import java.util.List;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.annotation.NonNull;
@@ -43,6 +45,9 @@ public final class NativeNavigationActivity extends AppCompatActivity {
  private Runnable dismissCard;
  private Navigator.ArrivalListener arrivalListener;
  private Navigator navigator;
+ private final List<Waypoint> stops=new ArrayList<>();
+ private Button addStopButton;
+ private Button removeStopButton;
  private NavigationFragment map;
  private TextView status;
  private Button start;
@@ -99,6 +104,13 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   Button overview=button("Overview");row.addView(overview,new LinearLayout.LayoutParams(0,dp(42),1));
   Button back=button("Back");row.addView(back,new LinearLayout.LayoutParams(0,dp(42),1));
   bottom.addView(row);
+  LinearLayout stopsRow=new LinearLayout(this);stopsRow.setOrientation(LinearLayout.HORIZONTAL);
+  addStopButton=button("+ Stop");removeStopButton=button("− Stop");removeStopButton.setEnabled(false);
+  stopsRow.addView(addStopButton,new LinearLayout.LayoutParams(0,dp(38),1));
+  stopsRow.addView(removeStopButton,new LinearLayout.LayoutParams(0,dp(38),1));
+  bottom.addView(stopsRow);
+  addStopButton.setOnClickListener(v->promptStop());
+  removeStopButton.setOnClickListener(v->{if(!stops.isEmpty()){stops.remove(stops.size()-1);removeStopButton.setEnabled(!stops.isEmpty());calculate();}});
   expandButton=button("⌃  Controls");
   bottom.addView(expandButton,new LinearLayout.LayoutParams(-1,dp(36)));
   expandButton.setVisibility(View.GONE);
@@ -191,6 +203,23 @@ public final class NativeNavigationActivity extends AppCompatActivity {
    @Override public void onError(@NavigationApi.ErrorCode int code){if(!isFinishing())status.setText("Native navigation error "+code+" • check authorization/terms");}
   });
  }
+ private void promptStop(){
+  if(navigator==null){Toast.makeText(this,"Wait for navigation to initialize",Toast.LENGTH_SHORT).show();return;}
+  // Conservative stop input for now. A Google Places/map picker is still required.
+  LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(dp(18),0,dp(18),0);
+  EditText name=new EditText(this);name.setHint("Stop name");fields.addView(name);
+  EditText latitude=new EditText(this);latitude.setHint("Latitude, e.g. 12.9716");latitude.setInputType(8194);fields.addView(latitude);
+  EditText longitude=new EditText(this);longitude.setHint("Longitude, e.g. 77.5946");longitude.setInputType(8194);fields.addView(longitude);
+  new AlertDialog.Builder(this).setTitle("Add intermediate stop").setView(fields)
+   .setNegativeButton("Cancel",(d,w)->{})
+   .setPositiveButton("Add stop",(d,w)->{
+    try{double a=Double.parseDouble(latitude.getText().toString());double b=Double.parseDouble(longitude.getText().toString());
+     if(a < -90||a > 90||b < -180||b > 180)throw new NumberFormatException();
+     stops.add(Waypoint.builder().setLatLng(a,b).setTitle(name.getText().toString().trim().isEmpty()?"Stop":name.getText().toString()).build());
+     removeStopButton.setEnabled(true);calculate();
+    }catch(Exception ex){Toast.makeText(this,"Enter valid latitude and longitude",Toast.LENGTH_LONG).show();}
+   }).show();
+ }
  private void calculate(){
   if(routePending)return;
   if(!isDeviceLocationEnabled()){awaitingLocation=true;showLocationPrompt("Device Location is disabled. Please enable GPS.");return;}
@@ -199,7 +228,8 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   try{
    Waypoint waypoint=Waypoint.builder().setLatLng(lat,lng).setTitle(title).build();
    RoutingOptions options=new RoutingOptions();options.travelMode(RoutingOptions.TravelMode.TWO_WHEELER);
-   navigator.setDestination(waypoint,options).setOnResultListener(code->runOnUiThread(()->{
+   List<Waypoint> route=new ArrayList<>(stops);route.add(waypoint);
+   navigator.setDestinations(route,options).setOnResultListener(code->runOnUiThread(()->{
     routePending=false;
     if(code==Navigator.RouteStatus.LOCATION_DISABLED){awaitingLocation=true;showLocationPrompt("Android Location is switched off. Enable GPS and retry.");}
     else if(code==Navigator.RouteStatus.LOCATION_UNKNOWN){status.setText("Waiting for GPS fix. Move near a window or outdoors, then tap Retry.");start.setText("Retry GPS");start.setEnabled(true);}

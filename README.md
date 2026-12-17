@@ -15,3 +15,15 @@ Not included: new native map embedding on dashboard, Fuel Nearby/Add Stop, a ful
 No Android APK was compiled here. If build fails, inspect the FIRST compiler error. Keep your working APK as backup.
 
 The patch includes a lightweight custom turquoise motorcycle/navigation vector launcher icon, configured by bootstrap.
+
+## v0.8.2 navigation layout correction
+- Native map status is now a 34dp-high upper-right pill with Bluetooth symbol, connected/disconnected dot and saved battery percentage. Redundant RidePilot/navigation text is hidden.
+- The footer is anchored to the bottom edge, destination label hidden during guidance, and collapsed control reduced to a small single-line handle. The Start/Stop/Overview/Back row remains accessible on expansion.
+- Google's own dynamic route warnings can still occupy screen space; RidePilot does not suppress them.
+- Source patch only, not locally APK-compiled. No claim of pixel-perfect match or fuel-stop implementation.
+
+## v0.9 experimental waypoint support
+- Adds compact `+ Stop` and `− Stop` buttons inside native navigation. Stop entry currently accepts **name and coordinates**, not a Places search or fuel-station picker. This is a functional interim waypoint-management step, not Google Maps parity.
+- Calls `Navigator.setDestinations(List<Waypoint>, RoutingOptions)` with intermediate stops followed by the original final destination, and retains existing arrival handling.
+- Fuel Nearby, clickable POI selection, full mockup UI and reliable ANCS protocol rework are **not implemented** here.
+- This is a patch kit for the existing repository, not a full source repository.
