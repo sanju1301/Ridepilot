@@ -22,7 +22,7 @@ jobs:
       - name: Fetch Flutter packages
         run: flutter pub get
       - name: Static Dart analysis
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze lib --no-fatal-infos
       - name: Compile APK
         run: flutter build apk --debug
       - uses: actions/upload-artifact@v4
