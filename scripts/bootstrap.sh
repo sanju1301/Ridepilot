@@ -10,6 +10,8 @@ mkdir -p android/app/src/main/kotlin/com/ridepilot/ridepilot
 mkdir -p android/app/src/main/java/com/ridepilot/ridepilot
 cp native/MainActivity.kt native/BleService.kt android/app/src/main/kotlin/com/ridepilot/ridepilot/
 cp native/NativeNavigationActivity.java android/app/src/main/java/com/ridepilot/ridepilot/
+python3 -m pip install --quiet cairosvg
+python3 scripts/make_brand_icons.py
 python3 - <<'PY'
 from pathlib import Path
 import os,re

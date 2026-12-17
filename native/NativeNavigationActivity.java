@@ -15,6 +15,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.*;
+import android.os.Handler;
+import android.os.Looper;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
@@ -23,11 +25,20 @@ import com.google.android.gms.maps.GoogleMap.CameraPerspective;
 import com.google.android.libraries.navigation.NavigationApi;
 import com.google.android.libraries.navigation.NavigationFragment;
 import com.google.android.libraries.navigation.Navigator;
+import com.google.android.libraries.navigation.ArrivalEvent;
 import com.google.android.libraries.navigation.RoutingOptions;
 import com.google.android.libraries.navigation.Waypoint;
 
 /** Full-screen native map INSIDE the RidePilot APK, with RidePilot glass controls. */
 public final class NativeNavigationActivity extends AppCompatActivity {
+ public static volatile NativeNavigationActivity active;
+ private final Handler ui=new Handler(Looper.getMainLooper());
+ private FrameLayout overlayRoot;
+ private TextView messageCard;
+ private LinearLayout notificationRow;
+ private ImageView brandIcon;
+ private Runnable dismissCard;
+ private Navigator.ArrivalListener arrivalListener;
  private Navigator navigator;
  private NavigationFragment map;
  private TextView status;
@@ -50,6 +61,7 @@ public final class NativeNavigationActivity extends AppCompatActivity {
  @Override public void onCreate(Bundle state){super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   lat=getIntent().getDoubleExtra("lat",Double.NaN);lng=getIntent().getDoubleExtra("lng",Double.NaN);title=getIntent().getStringExtra("title");if(title==null)title="Destination";
   FrameLayout root=new FrameLayout(this);root.setBackgroundColor(0xFF0A1826);setContentView(root);
+  overlayRoot=root;active=this;
   FrameLayout mapContainer=new FrameLayout(this);int mapId=View.generateViewId();mapContainer.setId(mapId);root.addView(mapContainer,new FrameLayout.LayoutParams(-1,-1));
   map=new NavigationFragment();getSupportFragmentManager().beginTransaction().replace(mapId,map).commitNow();
   LinearLayout top=new LinearLayout(this);top.setOrientation(LinearLayout.VERTICAL);top.setPadding(dp(15),dp(10),dp(15),dp(10));top.setBackground(glass());
@@ -58,6 +70,14 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   bleStatus=text("Bluetooth • checking",12);top.addView(bleStatus);
   refreshBleStatus();
   FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);tp.setMargins(dp(12),dp(18),dp(12),0);root.addView(top,tp);
+  messageCard=text("",14);messageCard.setPadding(dp(14),dp(10),dp(14),dp(10));messageCard.setBackground(glass());messageCard.setVisibility(View.GONE);
+  FrameLayout.LayoutParams np=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);np.setMargins(dp(14),dp(122),dp(14),0);root.addView(messageCard,np);
+  messageCard.setOnClickListener(v->hideMessage());
+  notificationRow=new LinearLayout(this);notificationRow.setGravity(Gravity.CENTER_VERTICAL);notificationRow.setPadding(dp(12),dp(7),dp(12),dp(7));notificationRow.setBackground(glass());notificationRow.setVisibility(View.GONE);
+  brandIcon=new ImageView(this);notificationRow.addView(brandIcon,new LinearLayout.LayoutParams(dp(34),dp(34)));
+  TextView cardText=text("",14);cardText.setId(View.generateViewId());LinearLayout.LayoutParams cardTextParams=new LinearLayout.LayoutParams(0,-2,1);cardTextParams.leftMargin=dp(10);notificationRow.addView(cardText,cardTextParams);
+  FrameLayout.LayoutParams brandParams=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);brandParams.setMargins(dp(14),dp(122),dp(14),0);root.addView(notificationRow,brandParams);
+  notificationRow.setOnClickListener(v->hideMessage());
   bottom=new LinearLayout(this);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setPadding(dp(12),dp(10),dp(12),dp(10));bottom.setBackground(glass());
   TextView destination=text(title,19);destination.setTypeface(null,Typeface.BOLD);destination.setMaxLines(2);bottom.addView(destination);
   row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
@@ -75,6 +95,22 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   if(Double.isNaN(lat)||Double.isNaN(lng)){status.setText("Invalid destination coordinates");return;}
   initialize();
  }
+ public void showIncomingMessage(String app,String sender,String preview){
+  runOnUiThread(()->{
+   if(isFinishing()||isDestroyed()||messageCard==null)return;
+   if(!app.equals("WhatsApp")&&!app.equals("Instagram"))return;
+   String badge=app.equals("WhatsApp")?"● WA":"◎ IG";
+   int icon=app.equals("WhatsApp")?R.drawable.ridepilot_whatsapp:R.drawable.ridepilot_instagram;
+   brandIcon.setImageResource(icon);
+   TextView label=(TextView)notificationRow.getChildAt(1);
+   label.setText(app+" • "+sender+(preview.isEmpty()?"":"\n"+preview));
+   notificationRow.setVisibility(View.VISIBLE);
+   if(dismissCard!=null)ui.removeCallbacks(dismissCard);
+   dismissCard=this::hideMessage;
+   ui.postDelayed(dismissCard,10000);
+  });
+ }
+ private void hideMessage(){if(notificationRow!=null)notificationRow.setVisibility(View.GONE);}
  private void setFooterExpanded(boolean expanded){
   footerExpanded=expanded;
   row.setVisibility(expanded?View.VISIBLE:View.GONE);
@@ -112,7 +148,24 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   if(ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.ACCESS_FINE_LOCATION},71);return;}
   if(!isDeviceLocationEnabled()){awaitingLocation=true;showLocationPrompt("Turn on Android Location/GPS in quick settings.");return;}
   NavigationApi.getNavigator(this,new NavigationApi.NavigatorListener(){
-   @Override public void onNavigatorReady(@NonNull Navigator nav){if(isFinishing()||isDestroyed())return;navigator=nav;status.setText("Google Navigation ready • calculating route");map.getMapAsync(googleMap->googleMap.followMyLocation(CameraPerspective.TILTED));calculate();}
+   @Override public void onNavigatorReady(@NonNull Navigator nav){if(isFinishing()||isDestroyed())return;navigator=nav;
+    arrivalListener=new Navigator.ArrivalListener(){@Override public void onArrival(ArrivalEvent event){
+     runOnUiThread(()->{
+      if(event.isFinalDestination()){
+       nav.stopGuidance();guiding=false;routeReady=false;
+       start.setEnabled(false);setFooterExpanded(true);
+       status.setText("Destination reached • Trip complete");
+       new AlertDialog.Builder(NativeNavigationActivity.this).setTitle("Trip complete")
+         .setMessage("You have reached your destination.")
+         .setPositiveButton("Done",(d,w)->finish()).show();
+      }else{
+       status.setText("Stop reached • continuing to next destination");
+       nav.continueToNextDestination();nav.startGuidance();
+      }
+     });
+    }};
+    nav.addArrivalListener(arrivalListener);
+    status.setText("Google Navigation ready • calculating route");map.getMapAsync(googleMap->googleMap.followMyLocation(CameraPerspective.TILTED));calculate();}
    @Override public void onError(@NavigationApi.ErrorCode int code){if(!isFinishing())status.setText("Native navigation error "+code+" • check authorization/terms");}
   });
  }
@@ -134,5 +187,5 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   }catch(Exception e){routePending=false;status.setText("Route error: "+e.getMessage());}
  }
  @Override public void onRequestPermissionsResult(int code,@NonNull String[] p,@NonNull int[] result){super.onRequestPermissionsResult(code,p,result);if(code==71&&result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED)initialize();else status.setText("Location permission required");}
- @Override public void onDestroy(){if(navigator!=null&&guiding)navigator.stopGuidance();super.onDestroy();}
+ @Override public void onDestroy(){if(active==this)active=null;if(dismissCard!=null)ui.removeCallbacks(dismissCard);if(navigator!=null){if(arrivalListener!=null)navigator.removeArrivalListener(arrivalListener);if(guiding)navigator.stopGuidance();}super.onDestroy();}
 }

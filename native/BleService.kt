@@ -104,6 +104,7 @@ class BleService:Service(){
   if(!(0..3).all{fields.containsKey(it)})return
   val app=fields[0].orEmpty();val kind=when{app.contains("whatsapp",true)->"WhatsApp";app.contains("instagram",true)->"Instagram";else->"Other"}
   emit("notification",mapOf("app" to kind,"title" to fields[1].orEmpty(),"subtitle" to fields[2].orEmpty(),"message" to fields[3].orEmpty(),"uid" to (currentUid?:-1)))
+  if(kind=="WhatsApp"||kind=="Instagram")NativeNavigationActivity.active?.showIncomingMessage(kind,fields[1].orEmpty(),fields[3].orEmpty())
   busy=false;currentUid=null;pending.clear();main.removeCallbacks(responseTimeout);next()
  }
  private val callback=object:BluetoothGattCallback(){
