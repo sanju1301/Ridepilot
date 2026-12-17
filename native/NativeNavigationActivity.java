@@ -37,6 +37,9 @@ public final class NativeNavigationActivity extends AppCompatActivity {
  private TextView messageCard;
  private LinearLayout notificationRow;
  private ImageView brandIcon;
+ private LinearLayout callRow;
+ private TextView callerLabel;
+ private int shownCallUid=-1;
  private Runnable dismissCard;
  private Navigator.ArrivalListener arrivalListener;
  private Navigator navigator;
@@ -78,6 +81,14 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   TextView cardText=text("",14);cardText.setId(View.generateViewId());LinearLayout.LayoutParams cardTextParams=new LinearLayout.LayoutParams(0,-2,1);cardTextParams.leftMargin=dp(10);notificationRow.addView(cardText,cardTextParams);
   FrameLayout.LayoutParams brandParams=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);brandParams.setMargins(dp(14),dp(122),dp(14),0);root.addView(notificationRow,brandParams);
   notificationRow.setOnClickListener(v->hideMessage());
+  callRow=new LinearLayout(this);callRow.setOrientation(LinearLayout.VERTICAL);callRow.setPadding(dp(12),dp(10),dp(12),dp(10));callRow.setBackground(glass());callRow.setVisibility(View.GONE);
+  callerLabel=text("Incoming call",17);callRow.addView(callerLabel);
+  LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);
+  Button accept=button("Accept");Button reject=button("Reject");
+  actions.addView(accept,new LinearLayout.LayoutParams(0,dp(50),1));actions.addView(reject,new LinearLayout.LayoutParams(0,dp(50),1));callRow.addView(actions);
+  accept.setOnClickListener(v->{if(shownCallUid>=0&&BleService.Companion.getInstance()!=null)BleService.Companion.getInstance().sendCallAction(shownCallUid,0);});
+  reject.setOnClickListener(v->{if(shownCallUid>=0&&BleService.Companion.getInstance()!=null)BleService.Companion.getInstance().sendCallAction(shownCallUid,1);});
+  FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);cp.setMargins(dp(14),dp(195),dp(14),0);root.addView(callRow,cp);
   bottom=new LinearLayout(this);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setPadding(dp(12),dp(10),dp(12),dp(10));bottom.setBackground(glass());
   TextView destination=text(title,19);destination.setTypeface(null,Typeface.BOLD);destination.setMaxLines(2);bottom.addView(destination);
   row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
@@ -95,6 +106,14 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   if(Double.isNaN(lat)||Double.isNaN(lng)){status.setText("Invalid destination coordinates");return;}
   initialize();
  }
+ public void showIncomingCall(int uid,int flags){runOnUiThread(()->{
+  shownCallUid=uid;callerLabel.setText("Incoming call • Caller details loading");
+  ((Button)((LinearLayout)callRow.getChildAt(1)).getChildAt(0)).setEnabled((flags&8)!=0);
+  ((Button)((LinearLayout)callRow.getChildAt(1)).getChildAt(1)).setEnabled((flags&16)!=0);
+  callRow.setVisibility(View.VISIBLE);
+ });}
+ public void updateCallerName(int uid,String name){runOnUiThread(()->{if(shownCallUid==uid&&name!=null&&!name.isEmpty())callerLabel.setText("Incoming call • "+name);});}
+ public void dismissIncomingCall(int uid){runOnUiThread(()->{if(shownCallUid==uid){callRow.setVisibility(View.GONE);shownCallUid=-1;}});}
  public void showIncomingMessage(String app,String sender,String preview){
   runOnUiThread(()->{
    if(isFinishing()||isDestroyed()||messageCard==null)return;
@@ -103,7 +122,7 @@ public final class NativeNavigationActivity extends AppCompatActivity {
    int icon=app.equals("WhatsApp")?R.drawable.ridepilot_whatsapp:R.drawable.ridepilot_instagram;
    brandIcon.setImageResource(icon);
    TextView label=(TextView)notificationRow.getChildAt(1);
-   label.setText(app+" • "+sender+(preview.isEmpty()?"":"\n"+preview));
+   label.setText(sender+(preview.isEmpty()?"":"\n"+preview));
    notificationRow.setVisibility(View.VISIBLE);
    if(dismissCard!=null)ui.removeCallbacks(dismissCard);
    dismissCard=this::hideMessage;
