@@ -32,6 +32,11 @@ public final class NativeNavigationActivity extends AppCompatActivity {
  private NavigationFragment map;
  private TextView status;
  private Button start;
+ private LinearLayout bottom;
+ private LinearLayout row;
+ private Button expandButton;
+ private TextView bleStatus;
+ private boolean footerExpanded=true;
  private boolean routeReady=false;
  private boolean guiding=false;
  private boolean awaitingLocation=false;
@@ -50,19 +55,37 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   LinearLayout top=new LinearLayout(this);top.setOrientation(LinearLayout.VERTICAL);top.setPadding(dp(15),dp(10),dp(15),dp(10));top.setBackground(glass());
   TextView brand=text("RidePilot  •  Motorcycle route",15);brand.setTypeface(null,Typeface.BOLD);top.addView(brand);
   status=text("Initializing native Google Navigation…",13);status.setMaxLines(3);top.addView(status);
+  bleStatus=text("Bluetooth • checking",12);top.addView(bleStatus);
+  refreshBleStatus();
   FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);tp.setMargins(dp(12),dp(18),dp(12),0);root.addView(top,tp);
-  LinearLayout bottom=new LinearLayout(this);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setPadding(dp(12),dp(10),dp(12),dp(10));bottom.setBackground(glass());
+  bottom=new LinearLayout(this);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setPadding(dp(12),dp(10),dp(12),dp(10));bottom.setBackground(glass());
   TextView destination=text(title,19);destination.setTypeface(null,Typeface.BOLD);destination.setMaxLines(2);bottom.addView(destination);
-  LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+  row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
   start=button("Start Ride");start.setEnabled(false);row.addView(start,new LinearLayout.LayoutParams(0,dp(55),1));
   Button overview=button("Overview");row.addView(overview,new LinearLayout.LayoutParams(0,dp(55),1));
   Button back=button("Back");row.addView(back,new LinearLayout.LayoutParams(0,dp(55),1));
   bottom.addView(row);
+  expandButton=button("⌃  Ride controls");
+  bottom.addView(expandButton,new LinearLayout.LayoutParams(-1,dp(42)));
+  expandButton.setVisibility(View.GONE);
+  expandButton.setOnClickListener(v->setFooterExpanded(!footerExpanded));
   FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);bp.setMargins(dp(10),0,dp(10),dp(18));root.addView(bottom,bp);
   back.setOnClickListener(v->finish());overview.setOnClickListener(v->{if(map!=null)map.showRouteOverview();});
-  start.setOnClickListener(v->{if(!routeReady){retryRoute();return;}if(navigator==null)return;if(guiding){navigator.stopGuidance();guiding=false;start.setText("Start Ride");status.setText("Route preview • guidance stopped");}else{navigator.startGuidance();guiding=true;start.setText("Stop Ride");status.setText("Navigation active • Google guidance");}});
+  start.setOnClickListener(v->{if(!routeReady){retryRoute();return;}if(navigator==null)return;if(guiding){navigator.stopGuidance();guiding=false;start.setText("Start Ride");status.setText("Route preview • guidance stopped");setFooterExpanded(true);}else{navigator.startGuidance();guiding=true;start.setText("Stop Ride");status.setText("Navigation active • Google guidance");setFooterExpanded(false);}});
   if(Double.isNaN(lat)||Double.isNaN(lng)){status.setText("Invalid destination coordinates");return;}
   initialize();
+ }
+ private void setFooterExpanded(boolean expanded){
+  footerExpanded=expanded;
+  row.setVisibility(expanded?View.VISIBLE:View.GONE);
+  expandButton.setVisibility(expanded?View.GONE:View.VISIBLE);
+  expandButton.setText(expanded?"⌄  Collapse":"⌃  Stop / Overview / Back");
+ }
+ private void refreshBleStatus(){
+  android.content.SharedPreferences prefs=getSharedPreferences("ridepilot_ble",MODE_PRIVATE);
+  String state=prefs.getString("connection_status","Disconnected");
+  int battery=prefs.getInt("battery_percent",-1);
+  bleStatus.setText("ᛒ  "+(state.contains("Connected")?"Connected":"Disconnected")+(battery>=0?"  •  "+battery+"%":""));
  }
  private boolean isDeviceLocationEnabled(){
   LocationManager lm=(LocationManager)getSystemService(Context.LOCATION_SERVICE);
@@ -84,7 +107,7 @@ public final class NativeNavigationActivity extends AppCompatActivity {
   if(navigator==null){initialize();return;}
   if(!routePending)calculate();
  }
- @Override protected void onResume(){super.onResume();if(awaitingLocation){awaitingLocation=false;getWindow().getDecorView().postDelayed(this::retryRoute,800);}}
+ @Override protected void onResume(){super.onResume();if(bleStatus!=null)refreshBleStatus();if(awaitingLocation){awaitingLocation=false;getWindow().getDecorView().postDelayed(this::retryRoute,800);}}
  private void initialize(){
   if(ContextCompat.checkSelfPermission(this,Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.ACCESS_FINE_LOCATION},71);return;}
   if(!isDeviceLocationEnabled()){awaitingLocation=true;showLocationPrompt("Turn on Android Location/GPS in quick settings.");return;}
