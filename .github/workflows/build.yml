@@ -18,6 +18,7 @@ jobs:
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: |
           if [ -z "$GOOGLE_MAPS_API_KEY" ]; then echo 'Missing GOOGLE_MAPS_API_KEY secret'; exit 1; fi
+          python3 apply_native_bridge.py
           bash scripts/bootstrap.sh
       - name: Fetch Flutter packages
         run: flutter pub get
