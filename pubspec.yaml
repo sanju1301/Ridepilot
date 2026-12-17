@@ -1,12 +1,13 @@
 name: ridepilot
-description: Motorcycle navigation and iPhone Bluetooth companion
+description: RidePilot motorcycle navigation
 publish_to: none
-version: 0.9.0+13
+version: 1.0.1+15
 environment:
-  sdk: '>=3.5.0 <4.0.0'
+  sdk: '>=3.4.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
   shared_preferences: ^2.3.2
+  google_maps_flutter: ^2.15.0
 flutter:
   uses-material-design: true
