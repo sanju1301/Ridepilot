@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'search_page.dart';
 import 'notification_history.dart';
@@ -59,6 +60,50 @@ class _DashboardState extends State<Dashboard>{
  Future<void> _search()async{final dest=await Navigator.push<SelectedDestination>(context,MaterialPageRoute(builder:(_)=>const DestinationSearchPage()));if(dest!=null)await _openNavigation(dest);}
  Future<void> _favorite(String name)async{final raw=favorites[name]??'';if(raw.isNotEmpty){final parts=raw.split('|');if(parts.length==3){final lat=double.tryParse(parts[1]),lng=double.tryParse(parts[2]);if(lat!=null&&lng!=null){await _openNavigation(SelectedDestination(parts[0],lat,lng));return;}}}final dest=await Navigator.push<SelectedDestination>(context,MaterialPageRoute(builder:(_)=>const DestinationSearchPage()));if(dest==null)return;final p=await SharedPreferences.getInstance();await p.setString('fav$name','${dest.name}|${dest.latitude}|${dest.longitude}');setState(()=>favorites[name]='${dest.name}|${dest.latitude}|${dest.longitude}');await _openNavigation(dest);}
  Widget _tile(String name,IconData icon)=>Expanded(child:InkWell(onTap:()=>_favorite(name),borderRadius:BorderRadius.circular(20),child:glass(Column(children:[Icon(icon,color:accent,size:28),const SizedBox(height:9),Text(name,style:const TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:3),Text((favorites[name]??'').isEmpty?'Set location':'Navigate',style:const TextStyle(fontSize:11,color:Colors.white70))]),padding:const EdgeInsets.symmetric(vertical:8,horizontal:4))));
- @override Widget build(BuildContext context)=>Scaffold(body:SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Column(children:[Row(children:[Expanded(child:glass(const Row(children:[Icon(Icons.two_wheeler,color:Color(0xFF66DCC8)),SizedBox(width:6),Flexible(child:Text('RidePilot',overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)))]),padding:const EdgeInsets.all(10))),const SizedBox(width:6),InkWell(onTap:_devices,child:glass(Row(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.bluetooth,size:16,color:accent),const SizedBox(width:5),Text(battery=='--'?'--':'$battery%',style:const TextStyle(fontSize:13))]),padding:const EdgeInsets.all(10))),IconButton(tooltip:'Notification history',onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>NotificationHistoryPage(store:history))),icon:const Icon(Icons.notifications_none)),IconButton(tooltip:'Bluetooth settings',onPressed:_devices,icon:const Icon(Icons.settings_outlined))]),const SizedBox(height:12),Expanded(child:Stack(children:[Positioned.fill(child:glass(Column(mainAxisAlignment:MainAxisAlignment.center,children:[const Icon(Icons.map_outlined,size:90,color:Color(0xFF53A5DD)),const SizedBox(height:12),const Text('Google Maps Navigation',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),const SizedBox(height:10),const Text('Choose a destination to open the native Google map inside RidePilot.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70)),const SizedBox(height:12),FilledButton.icon(onPressed:_search,icon:const Icon(Icons.search),label:const Text('Search & Get Directions'))]))),if(visible.isNotEmpty)Positioned(top:10,left:10,right:10,child:Column(children:visible.map((n)=>Padding(padding:const EdgeInsets.only(bottom:6),child:glass(Row(children:[Icon(n['app']=='WhatsApp'?Icons.chat:n['app']=='Instagram'?Icons.camera_alt:Icons.call,color:const Color(0xFF6DDBB1)),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${n['sender']}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.bold)),if((n['preview']??'').isNotEmpty)Text(n['preview']!,maxLines:1,overflow:TextOverflow.ellipsis),if(n['app']=='Incoming call')Wrap(spacing:8,children:[if(canAccept)TextButton.icon(onPressed:()=>_callAction(0),icon:const Icon(Icons.call,color:Colors.greenAccent),label:const Text('Accept',style:TextStyle(color:Colors.greenAccent))),if(canDecline)TextButton.icon(onPressed:()=>_callAction(1),icon:const Icon(Icons.call_end,color:Colors.redAccent),label:const Text('Reject',style:TextStyle(color:Colors.redAccent)))])]))])))).toList()))])),const SizedBox(height:12),InkWell(onTap:_search,child:glass(const Row(children:[Icon(Icons.search),SizedBox(width:10),Expanded(child:Text('Search destinations, places or addresses',style:TextStyle(color:Colors.white70))),Icon(Icons.arrow_forward,color:accent)]))),const SizedBox(height:6),Row(children:[_tile('Home',Icons.home_filled),const SizedBox(width:8),_tile('Office',Icons.apartment)]),const SizedBox(height:8),Text(connection,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,color:Colors.white70))]))));
+ @override Widget build(BuildContext context)=>Scaffold(
+  body:SafeArea(child:Stack(children:[
+    Positioned.fill(child:DecoratedBox(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF0A1728),Color(0xFF102F44),Color(0xFF071422)])))),
+    Positioned.fill(child:Column(children:[
+      Padding(padding:const EdgeInsets.fromLTRB(14,10,14,8),child:Row(children:[
+        glass(const Icon(Icons.two_wheeler,color:accent,size:26),padding:const EdgeInsets.all(11)),
+        const Spacer(),
+        InkWell(onTap:_devices,child:glass(Row(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.bluetooth,color:connection.startsWith('Connected')?accent:Colors.white54,size:18),const SizedBox(width:6),Text(battery=='--'?'--':'$battery%')]),padding:const EdgeInsets.symmetric(horizontal:12,vertical:10))),
+        IconButton(tooltip:'Notification history',onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>NotificationHistoryPage(store:history))),icon:const Icon(Icons.notifications_none)),
+      ])),
+      Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:10),child:ClipRRect(borderRadius:BorderRadius.circular(22),child:Stack(children:[
+        const Positioned.fill(child:GoogleMap(
+          initialCameraPosition:CameraPosition(target:LatLng(19.0760,72.8777),zoom:12.5),
+          mapType:MapType.normal,zoomControlsEnabled:false,mapToolbarEnabled:false,
+          myLocationButtonEnabled:false,compassEnabled:true,
+          padding:EdgeInsets.only(top:90,bottom:110),
+        )),
+        Positioned(top:12,left:12,right:12,child:InkWell(onTap:_search,child:glass(const Row(children:[Icon(Icons.search,color:accent),SizedBox(width:10),Expanded(child:Text('Where to?',style:TextStyle(fontSize:16,fontWeight:FontWeight.w600))),Icon(Icons.arrow_forward_ios,size:15)]),padding:const EdgeInsets.symmetric(horizontal:14,vertical:12)))),
+        Positioned(bottom:14,left:12,right:12,child:glass(Column(mainAxisSize:MainAxisSize.min,children:[
+          const Row(children:[Icon(Icons.two_wheeler,color:accent,size:20),SizedBox(width:8),Expanded(child:Text('Motorcycle navigation',style:TextStyle(fontWeight:FontWeight.w700)))]),
+          const SizedBox(height:8),
+          SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:_search,icon:const Icon(Icons.navigation),label:const Text('Plan a ride'))),
+        ]),padding:const EdgeInsets.all(12))),
+      ])))),
+      Padding(padding:const EdgeInsets.fromLTRB(14,10,14,10),child:Column(children:[
+        Row(children:[_tile('Home',Icons.home_filled),const SizedBox(width:8),_tile('Office',Icons.apartment)]),
+        const SizedBox(height:10),
+        Text(connection,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,color:Colors.white70)),
+        const SizedBox(height:6),
+        const Text('Developed by Sanjay Kariyanna',style:TextStyle(fontSize:11,color:Colors.white54)),
+      ])),
+    ])),
+    if(visible.isNotEmpty)Positioned(top:62,left:14,right:14,child:Column(children:visible.map((n)=>Padding(
+      padding:const EdgeInsets.only(bottom:8),child:glass(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[Icon(n['app']=='Incoming call'?Icons.call:n['app']=='Instagram'?Icons.camera_alt:Icons.chat,color:accent),const SizedBox(width:10),Expanded(child:Text(n['sender']??'',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.bold)))]),
+        if((n['preview']??'').isNotEmpty)Padding(padding:const EdgeInsets.only(top:5),child:Text(n['preview']!,maxLines:2,overflow:TextOverflow.ellipsis)),
+        if(n['app']=='Incoming call')Padding(padding:const EdgeInsets.only(top:8),child:Row(children:[
+          if(canAccept)Expanded(child:FilledButton(onPressed:()=>_callAction(0),style:FilledButton.styleFrom(backgroundColor:Colors.green.shade700),child:const Text('Accept'))),
+          if(canAccept&&canDecline)const SizedBox(width:8),
+          if(canDecline)Expanded(child:FilledButton(onPressed:()=>_callAction(1),style:FilledButton.styleFrom(backgroundColor:Colors.red.shade700),child:const Text('Reject'))),
+        ])),
+      ])),
+    )).toList())),
+  ])),
+ );
  @override void dispose(){subscription?.cancel();for(final t in timers.values){t.cancel();}history.dispose();super.dispose();}
 }
